@@ -32,6 +32,7 @@
 #include "IntrusiveSet.h"
 #include "AtomicBool.h"
 #include "LockableObject.h"
+#include "IntrusiveSetNode.h"
 
 ///////////////////////////////////////////////////////////////////////////////
 // Namespace: JetByteTools::Core
@@ -48,56 +49,174 @@ class IProvideTickCount;
 class IMonitorCallbackTimerQueue;
 
 ///////////////////////////////////////////////////////////////////////////////
-// CCallbackTimerWheel
+// Standard traits
 ///////////////////////////////////////////////////////////////////////////////
 
-class CCallbackTimerWheel : public ISupportTimerQueueFacade
+struct CCallbackTimerWheelDefaultTraits
+{
+};
+
+///////////////////////////////////////////////////////////////////////////////
+// TCallbackTimerWheelTimerData
+///////////////////////////////////////////////////////////////////////////////
+
+class TCallbackTimerWheelTimerData : private  CIntrusiveSetNode
 {
    public :
 
-      explicit CCallbackTimerWheel(
+      template <class CallbackTimerWheelTimerData> friend class TIntrusiveRedBlackTreeNodeIsBaseClass;
+
+      typedef IQueueTimers::Timer Timer;
+      typedef IQueueTimers::UserData UserData;
+
+      TCallbackTimerWheelTimerData();
+
+      TCallbackTimerWheelTimerData(
+         Milliseconds absoluteTimeout,
+         Timer &timer,
+         UserData userData);
+
+      TCallbackTimerWheelTimerData(
+         const TCallbackTimerWheelTimerData &rhs) = delete;
+
+      TCallbackTimerWheelTimerData &operator=(
+         const TCallbackTimerWheelTimerData &rhs) = delete;
+
+      bool DeleteAfterTimeout() const;
+
+      bool TimerIsSet() const;
+
+      Milliseconds GetAbsoluteTimeout() const;
+
+      bool CancelTimer();
+
+      void UpdateData(
+         Timer &timer,
+         UserData userData);
+
+      void SetTimer(
+         Milliseconds timeout,
+         TCallbackTimerWheelTimerData **ppPrevious,
+         TCallbackTimerWheelTimerData *pNext);
+
+      bool HasTimedOut() const;
+
+      void SetDeleteAfterTimeout();
+
+      TCallbackTimerWheelTimerData *OnTimer(
+         bool shuttingDownWhenSet);
+
+      void Unlink();
+
+      void AddTimedOutTimers(
+         TCallbackTimerWheelTimerData *pTimers);
+
+      TCallbackTimerWheelTimerData *PrepareForHandleTimeout();
+
+      TCallbackTimerWheelTimerData *HandleTimeout(
+         bool shuttingDownWhenSet);
+
+      TCallbackTimerWheelTimerData *TimeoutHandlingComplete();
+
+      void AddToEnd(
+         TCallbackTimerWheelTimerData *pTimers);
+
+   private :
+
+      TCallbackTimerWheelTimerData **m_ppPrevious;
+
+      TCallbackTimerWheelTimerData *m_pNext;
+
+      TCallbackTimerWheelTimerData *m_pNextTimedout;
+
+      struct Data
+      {
+         Data();
+
+         Data(
+            Milliseconds absoluteTimeout,
+            Timer &timer,
+            UserData userData);
+
+         void Clear();
+
+         Milliseconds absoluteTimeout;
+
+         Timer *pTimer;
+
+         UserData userData;
+      };
+
+      TCallbackTimerWheelTimerData *OnTimer(
+         const Data &data,
+         bool shuttingDownWhenSet);
+
+      Data m_active;
+
+      Data m_timedout;
+
+      bool m_processingTimeout;
+
+      bool m_deleteAfterTimeout;
+};
+
+///////////////////////////////////////////////////////////////////////////////
+// TCallbackTimerWheel
+///////////////////////////////////////////////////////////////////////////////
+
+template <typename traits>
+class TCallbackTimerWheel :
+   public ISupportTimerQueueFacade
+{
+   public :
+
+      typedef TCallbackTimerWheelTimerData TimerData;
+
+      typedef traits Traits;
+
+      explicit TCallbackTimerWheel(
          Milliseconds maximumTimeout);
 
-      explicit CCallbackTimerWheel(
+      explicit TCallbackTimerWheel(
          IMonitorCallbackTimerQueue &monitor,
          Milliseconds maximumTimeout);
 
-      CCallbackTimerWheel(
+      TCallbackTimerWheel(
          Milliseconds maximumTimeout,
          Milliseconds timerGranularity);
 
-      CCallbackTimerWheel(
+      TCallbackTimerWheel(
          IMonitorCallbackTimerQueue &monitor,
          Milliseconds maximumTimeout,
          Milliseconds timerGranularity);
 
-      CCallbackTimerWheel(
+      TCallbackTimerWheel(
          Milliseconds maximumTimeout,
          const IProvideTickCount &tickCountProvider);
 
-      CCallbackTimerWheel(
+      TCallbackTimerWheel(
          IMonitorCallbackTimerQueue &monitor,
          Milliseconds maximumTimeout,
          const IProvideTickCount &tickCountProvider);
 
-      CCallbackTimerWheel(
+      TCallbackTimerWheel(
          Milliseconds maximumTimeout,
          Milliseconds timerGranularity,
          const IProvideTickCount &tickCountProvider);
 
-      CCallbackTimerWheel(
+      TCallbackTimerWheel(
          IMonitorCallbackTimerQueue &monitor,
          Milliseconds maximumTimeout,
          Milliseconds timerGranularity,
          const IProvideTickCount &tickCountProvider);
 
-      CCallbackTimerWheel(
-         const CCallbackTimerWheel &rhs) = delete;
+      TCallbackTimerWheel(
+         const TCallbackTimerWheel &rhs) = delete;
 
-      ~CCallbackTimerWheel() override;
+      ~TCallbackTimerWheel() override;
 
-      CCallbackTimerWheel &operator=(
-         const CCallbackTimerWheel &rhs) = delete;
+      TCallbackTimerWheel &operator=(
+         const TCallbackTimerWheel &rhs) = delete;
 
       // Implement IHandleTimerQueueTimeouts
 
@@ -117,8 +236,6 @@ class CCallbackTimerWheel : public ISupportTimerQueueFacade
          Milliseconds timeout = INFINITE) override;
 
       // Implement IQueueTimers
-      // We need to fully specify the IQueueTimers types to get around a bug in
-      // doxygen 1.5.2
 
       Handle CreateTimer() override;
 
@@ -170,8 +287,6 @@ class CCallbackTimerWheel : public ISupportTimerQueueFacade
       bool WaitForShutdownToComplete(
          IHandleTimerQueueTimeouts &timeoutHandler,
          Milliseconds timeout = INFINITE) override;
-
-      class TimerData;
 
       Milliseconds CalculateTimeout(
          Milliseconds timeout);
@@ -244,6 +359,10 @@ class CCallbackTimerWheel : public ISupportTimerQueueFacade
 
       CLockableObject m_lock;
 };
+
+typedef TCallbackTimerWheel<CCallbackTimerWheelDefaultTraits> CCallbackTimerWheel;
+
+extern template class TCallbackTimerWheel<CCallbackTimerWheelDefaultTraits>;
 
 ///////////////////////////////////////////////////////////////////////////////
 // Namespace: JetByteTools::Core

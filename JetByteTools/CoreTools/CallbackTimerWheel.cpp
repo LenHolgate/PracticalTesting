@@ -35,7 +35,6 @@
 #include "ExceptionLeakPrevention.h"
 #include "ToString.h"
 #include "NullCallbackTimerQueueMonitor.h"
-#include "IntrusiveSetNode.h"
 #include "DebugTrace.h"
 #include "CheckedMemset.h"
 
@@ -83,162 +82,69 @@ static size_t CalculateNumberOfTimers(
    Milliseconds timerGranularity);
 
 ///////////////////////////////////////////////////////////////////////////////
-// CCallbackTimerWheel::TimerData
+// TCallbackTimerWheel
 ///////////////////////////////////////////////////////////////////////////////
 
-class CCallbackTimerWheel::TimerData : private  CIntrusiveSetNode
-{
-   public :
-
-      template <class TimerData> friend class TIntrusiveRedBlackTreeNodeIsBaseClass;
-
-      TimerData();
-
-      TimerData(
-         Milliseconds absoluteTimeout,
-         Timer &timer,
-         UserData userData);
-
-      TimerData(
-         const TimerData &rhs) = delete;
-
-      TimerData &operator=(
-         const TimerData &rhs) = delete;
-
-      bool DeleteAfterTimeout() const;
-
-      bool TimerIsSet() const;
-
-      Milliseconds GetAbsoluteTimeout() const;
-
-      bool CancelTimer();
-
-      void UpdateData(
-         Timer &timer,
-         UserData userData);
-
-      void SetTimer(
-         Milliseconds timeout,
-         TimerData **ppPrevious,
-         TimerData *pNext);
-
-      bool HasTimedOut() const;
-
-      void SetDeleteAfterTimeout();
-
-      TimerData *OnTimer(
-         bool shuttingDownWhenSet);
-
-      void Unlink();
-
-      void AddTimedOutTimers(
-         TimerData *pTimers);
-
-      TimerData *PrepareForHandleTimeout();
-
-      TimerData *HandleTimeout(
-         bool shuttingDownWhenSet);
-
-      TimerData *TimeoutHandlingComplete();
-
-      void AddToEnd(
-         TimerData *pTimers);
-
-   private :
-
-      TimerData **m_ppPrevious;
-
-      TimerData *m_pNext;
-
-      TimerData *m_pNextTimedout;
-
-      struct Data
-      {
-         Data();
-
-         Data(
-            Milliseconds absoluteTimeout,
-            Timer &timer,
-            UserData userData);
-
-         void Clear();
-
-         Milliseconds absoluteTimeout;
-
-         Timer *pTimer;
-
-         UserData userData;
-      };
-
-      TimerData *OnTimer(
-         const Data &data,
-         bool shuttingDownWhenSet);
-
-      Data m_active;
-
-      Data m_timedout;
-
-      bool m_processingTimeout;
-
-      bool m_deleteAfterTimeout;
-};
-
-///////////////////////////////////////////////////////////////////////////////
-// CCallbackTimerWheel
-///////////////////////////////////////////////////////////////////////////////
-
-CCallbackTimerWheel::CCallbackTimerWheel(
+template <typename traits>
+TCallbackTimerWheel<traits>::TCallbackTimerWheel(
    const Milliseconds maximumTimeout)
-   :  CCallbackTimerWheel(s_monitor, maximumTimeout, s_defaultTimerGranularity, s_tickProvider)
+   :  TCallbackTimerWheel(s_monitor, maximumTimeout, s_defaultTimerGranularity, s_tickProvider)
 {
 }
 
-CCallbackTimerWheel::CCallbackTimerWheel(
+template <typename traits>
+TCallbackTimerWheel<traits>::TCallbackTimerWheel(
    IMonitorCallbackTimerQueue &monitor,
    const Milliseconds maximumTimeout)
-   :  CCallbackTimerWheel(monitor, maximumTimeout, s_defaultTimerGranularity, s_tickProvider)
+   :  TCallbackTimerWheel(monitor, maximumTimeout, s_defaultTimerGranularity, s_tickProvider)
 {
 }
 
-CCallbackTimerWheel::CCallbackTimerWheel(
+template <typename traits>
+TCallbackTimerWheel<traits>::TCallbackTimerWheel(
    const Milliseconds maximumTimeout,
    const Milliseconds timerGranularity)
-   :  CCallbackTimerWheel(s_monitor, maximumTimeout, timerGranularity, s_tickProvider)
+   :  TCallbackTimerWheel(s_monitor, maximumTimeout, timerGranularity, s_tickProvider)
 {
 }
 
-CCallbackTimerWheel::CCallbackTimerWheel(
+template <typename traits>
+TCallbackTimerWheel<traits>::TCallbackTimerWheel(
    IMonitorCallbackTimerQueue &monitor,
    const Milliseconds maximumTimeout,
    const Milliseconds timerGranularity)
-   :  CCallbackTimerWheel(monitor, maximumTimeout, timerGranularity, s_tickProvider)
+   :  TCallbackTimerWheel(monitor, maximumTimeout, timerGranularity, s_tickProvider)
 {
 }
 
-CCallbackTimerWheel::CCallbackTimerWheel(
+template <typename traits>
+TCallbackTimerWheel<traits>::TCallbackTimerWheel(
    const Milliseconds maximumTimeout,
    const IProvideTickCount &tickCountProvider)
-   :  CCallbackTimerWheel(s_monitor, maximumTimeout, s_defaultTimerGranularity, tickCountProvider)
+   :  TCallbackTimerWheel(s_monitor, maximumTimeout, s_defaultTimerGranularity, tickCountProvider)
 {
 }
 
-CCallbackTimerWheel::CCallbackTimerWheel(
+template <typename traits>
+TCallbackTimerWheel<traits>::TCallbackTimerWheel(
    IMonitorCallbackTimerQueue &monitor,
    const Milliseconds maximumTimeout,
    const IProvideTickCount &tickCountProvider)
-   :  CCallbackTimerWheel(monitor, maximumTimeout, s_defaultTimerGranularity, tickCountProvider)
+   :  TCallbackTimerWheel(monitor, maximumTimeout, s_defaultTimerGranularity, tickCountProvider)
 {
 }
 
-CCallbackTimerWheel::CCallbackTimerWheel(
+template <typename traits>
+TCallbackTimerWheel<traits>::TCallbackTimerWheel(
    const Milliseconds maximumTimeout,
    const Milliseconds timerGranularity,
    const IProvideTickCount &tickCountProvider)
-   :  CCallbackTimerWheel(s_monitor, maximumTimeout, timerGranularity, tickCountProvider)
+   :  TCallbackTimerWheel(s_monitor, maximumTimeout, timerGranularity, tickCountProvider)
 {
 }
 
-CCallbackTimerWheel::CCallbackTimerWheel(
+template <typename traits>
+TCallbackTimerWheel<traits>::TCallbackTimerWheel(
    IMonitorCallbackTimerQueue &monitor,
    const Milliseconds maximumTimeout,
    const Milliseconds timerGranularity,
@@ -260,7 +166,8 @@ CCallbackTimerWheel::CCallbackTimerWheel(
 {
 }
 
-CCallbackTimerWheel::~CCallbackTimerWheel()
+template <typename traits>
+TCallbackTimerWheel<traits>::~TCallbackTimerWheel()
 {
    JETBYTE_CATCH_AND_LOG_ALL_IN_DESTRUCTORS_IF_ENABLED_START
 
@@ -284,18 +191,21 @@ CCallbackTimerWheel::~CCallbackTimerWheel()
    JETBYTE_CATCH_AND_LOG_ALL_IN_DESTRUCTORS_IF_ENABLED_END
 }
 
-void CCallbackTimerWheel::BeginShutdown()
+template <typename traits>
+void TCallbackTimerWheel<traits>::BeginShutdown()
 {
    BeginShutdown(*this);
 }
 
-bool CCallbackTimerWheel::WaitForShutdownToComplete(
+template <typename traits>
+bool TCallbackTimerWheel<traits>::WaitForShutdownToComplete(
    const Milliseconds timeout)
 {
    return WaitForShutdownToComplete(*this, timeout);
 }
 
-void CCallbackTimerWheel::BeginShutdown(
+template <typename traits>
+void TCallbackTimerWheel<traits>::BeginShutdown(
    IHandleTimerQueueTimeouts &timeoutHandler)
 {
    if (m_shuttingDown.ToggleIfFalse())
@@ -304,7 +214,8 @@ void CCallbackTimerWheel::BeginShutdown(
    }
 }
 
-bool CCallbackTimerWheel::WaitForShutdownToComplete(
+template <typename traits>
+bool TCallbackTimerWheel<traits>::WaitForShutdownToComplete(
    IHandleTimerQueueTimeouts &timeoutHandler,
    const Milliseconds timeout)
 {
@@ -319,7 +230,8 @@ bool CCallbackTimerWheel::WaitForShutdownToComplete(
    return true;
 }
 
-Milliseconds CCallbackTimerWheel::GetNextTimeout()
+template <typename traits>
+Milliseconds TCallbackTimerWheel<traits>::GetNextTimeout()
 {
    Milliseconds nextTimeout = INFINITE;
 
@@ -366,7 +278,8 @@ Milliseconds CCallbackTimerWheel::GetNextTimeout()
    return nextTimeout;
 }
 
-CCallbackTimerWheel::TimerData **CCallbackTimerWheel::GetFirstTimerSet() const
+template <typename traits>
+TCallbackTimerWheel<traits>::TimerData **TCallbackTimerWheel<traits>::GetFirstTimerSet() const
 {
    TimerData **pFirstTimer = nullptr;
 
@@ -405,7 +318,8 @@ CCallbackTimerWheel::TimerData **CCallbackTimerWheel::GetFirstTimerSet() const
    return pFirstTimer;
 }
 
-bool CCallbackTimerWheel::BeginTimeoutHandling()
+template <typename traits>
+bool TCallbackTimerWheel<traits>::BeginTimeoutHandling()
 {
    bool newTimeouts = false;
 
@@ -443,7 +357,8 @@ bool CCallbackTimerWheel::BeginTimeoutHandling()
    return newTimeouts;
 }
 
-size_t CCallbackTimerWheel::HandleTimeouts()
+template <typename traits>
+size_t TCallbackTimerWheel<traits>::HandleTimeouts()
 {
    TimerData *pTimersToHandle = nullptr;
 
@@ -484,7 +399,8 @@ size_t CCallbackTimerWheel::HandleTimeouts()
    return timersHandled;
 }
 
-void CCallbackTimerWheel::EndTimeoutHandling()
+template <typename traits>
+void TCallbackTimerWheel<traits>::EndTimeoutHandling()
 {
    CLockableObject::Owner lock(m_lock);
 
@@ -533,7 +449,8 @@ void CCallbackTimerWheel::EndTimeoutHandling()
    }
 }
 
-CCallbackTimerWheel::Handle CCallbackTimerWheel::CreateTimer()
+template <typename traits>
+IQueueTimers::Handle TCallbackTimerWheel<traits>::CreateTimer()
 {
 #pragma warning(suppress: 28197) // Possibly leaking memory. No, we're not.
    const auto *pData = new TimerData();
@@ -541,7 +458,8 @@ CCallbackTimerWheel::Handle CCallbackTimerWheel::CreateTimer()
    return OnTimerCreated(pData);
 }
 
-CCallbackTimerWheel::Handle CCallbackTimerWheel::OnTimerCreated(
+template <typename traits>
+TCallbackTimerWheel<traits>::Handle TCallbackTimerWheel<traits>::OnTimerCreated(
    const TimerData *pData)
 {
    #if (JETBYTE_PERF_TIMER_WHEEL_VALIDATE_HANDLES == 1)
@@ -570,7 +488,8 @@ CCallbackTimerWheel::Handle CCallbackTimerWheel::OnTimerCreated(
    return reinterpret_cast<Handle>(pData);
 }
 
-Milliseconds CCallbackTimerWheel::CalculateTimeout(
+template <typename traits>
+Milliseconds TCallbackTimerWheel<traits>::CalculateTimeout(
    const Milliseconds timeout)
 {
    const Milliseconds now = m_tickCountProvider.GetTickCount();
@@ -598,7 +517,8 @@ Milliseconds CCallbackTimerWheel::CalculateTimeout(
    return actualTimeout;
 }
 
-bool CCallbackTimerWheel::TimerIsSet(
+template <typename traits>
+bool TCallbackTimerWheel<traits>::TimerIsSet(
    const Handle &handle) const
 {
    if (handle != IQueueTimers::InvalidHandleValue)
@@ -611,7 +531,8 @@ bool CCallbackTimerWheel::TimerIsSet(
    return false;
 }
 
-bool CCallbackTimerWheel::SetTimer(
+template <typename traits>
+bool TCallbackTimerWheel<traits>::SetTimer(
    const Handle &handle,
    Timer &timer,
    const Milliseconds timeout,
@@ -662,7 +583,8 @@ bool CCallbackTimerWheel::SetTimer(
    return wasPending;
 }
 
-void CCallbackTimerWheel::SetTimer(
+template <typename traits>
+void TCallbackTimerWheel<traits>::SetTimer(
    Timer &timer,
    const Milliseconds timeout,
    const UserData userData,
@@ -689,7 +611,8 @@ void CCallbackTimerWheel::SetTimer(
    #endif
 }
 
-bool CCallbackTimerWheel::UpdateTimer(
+template <typename traits>
+bool TCallbackTimerWheel<traits>::UpdateTimer(
    const Handle &handle,
    Timer &timer,
    const Milliseconds timeout,
@@ -764,7 +687,8 @@ bool CCallbackTimerWheel::UpdateTimer(
    return wasPending;
 }
 
-void CCallbackTimerWheel::InsertTimer(
+template <typename traits>
+void TCallbackTimerWheel<traits>::InsertTimer(
    const Milliseconds timeout,
    TimerData &data,
    const bool wasPending,
@@ -799,7 +723,8 @@ void CCallbackTimerWheel::InsertTimer(
    }
 }
 
-bool CCallbackTimerWheel::CancelTimer(
+template <typename traits>
+bool TCallbackTimerWheel<traits>::CancelTimer(
    const Handle &handle,
    bool *pOptionalFirstToExpireHasChanged)
 {
@@ -859,14 +784,16 @@ bool CCallbackTimerWheel::CancelTimer(
    return wasPending;
 }
 
-void CCallbackTimerWheel::OnTimerCancelled()
+template <typename traits>
+void TCallbackTimerWheel<traits>::OnTimerCancelled()
 {
    --m_numTimersSet;
 
    m_pFirstTimerSetHint = nullptr;
 }
 
-bool CCallbackTimerWheel::DestroyTimer(
+template <typename traits>
+bool TCallbackTimerWheel<traits>::DestroyTimer(
    Handle &handle,
    bool *pOptionalFirstToExpireHasChanged)
 {
@@ -935,12 +862,14 @@ bool CCallbackTimerWheel::DestroyTimer(
    return wasPending;
 }
 
-Milliseconds CCallbackTimerWheel::GetMaximumTimeout() const
+template <typename traits>
+Milliseconds TCallbackTimerWheel<traits>::GetMaximumTimeout() const
 {
    return m_maximumTimeout;
 }
 
-CCallbackTimerWheel::TimerData &CCallbackTimerWheel::ValidateHandle(
+template <typename traits>
+TCallbackTimerWheel<traits>::TimerData &TCallbackTimerWheel<traits>::ValidateHandle(
    const Handle &handle) const
 {
    if (!handle)
@@ -993,7 +922,8 @@ CCallbackTimerWheel::TimerData &CCallbackTimerWheel::ValidateHandle(
    return *pData;
 }
 
-CCallbackTimerWheel::TimerData *CCallbackTimerWheel::GetAllTimersToProcess(
+template <typename traits>
+TCallbackTimerWheel<traits>::TimerData *TCallbackTimerWheel<traits>::GetAllTimersToProcess(
    const Milliseconds now)
 {
    TimerData *pTimers = nullptr;
@@ -1059,7 +989,8 @@ CCallbackTimerWheel::TimerData *CCallbackTimerWheel::GetAllTimersToProcess(
    return pTimers;
 }
 
-CCallbackTimerWheel::TimerData *CCallbackTimerWheel::PrepareTimersForHandleTimeout(
+template <typename traits>
+TCallbackTimerWheel<traits>::TimerData *TCallbackTimerWheel<traits>::PrepareTimersForHandleTimeout(
    TimerData *pTimers)
 {
    TimerData *pLastTimer = pTimers;
@@ -1076,7 +1007,8 @@ CCallbackTimerWheel::TimerData *CCallbackTimerWheel::PrepareTimersForHandleTimeo
    return pLastTimer;
 }
 
-CCallbackTimerWheel::TimerData *CCallbackTimerWheel::GetTimersToProcess(
+template <typename traits>
+TCallbackTimerWheel<traits>::TimerData *TCallbackTimerWheel<traits>::GetTimersToProcess(
    const Milliseconds now)
 {
    TimerData *pTimers = nullptr;
@@ -1126,7 +1058,8 @@ CCallbackTimerWheel::TimerData *CCallbackTimerWheel::GetTimersToProcess(
    return pTimers;
 }
 
-CCallbackTimerWheel::TimerData **CCallbackTimerWheel::GetTimerAtOffset(
+template <typename traits>
+TCallbackTimerWheel<traits>::TimerData **TCallbackTimerWheel<traits>::GetTimerAtOffset(
    const size_t offset) const
 {
    TimerData **pNext = m_pNow + offset;
@@ -1139,7 +1072,8 @@ CCallbackTimerWheel::TimerData **CCallbackTimerWheel::GetTimerAtOffset(
    return pNext;
 }
 
-CCallbackTimerWheel::TimerData **CCallbackTimerWheel::CreateTimerWheel(
+template <typename traits>
+TCallbackTimerWheel<traits>::TimerData **TCallbackTimerWheel<traits>::CreateTimerWheel(
    const size_t numTimers)
 {
    auto **ppTimers = new TimerData*[numTimers];
@@ -1150,23 +1084,22 @@ CCallbackTimerWheel::TimerData **CCallbackTimerWheel::CreateTimerWheel(
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// CCallbackTimerWheel::TimerData
+// TCallbackTimerWheelTimerData
 ///////////////////////////////////////////////////////////////////////////////
 
-CCallbackTimerWheel::TimerData::TimerData()
+TCallbackTimerWheelTimerData::TCallbackTimerWheelTimerData()
    :  m_ppPrevious(nullptr),
       m_pNext(nullptr),
       m_pNextTimedout(nullptr),
       m_processingTimeout(false),
       m_deleteAfterTimeout(false)
 {
-
 }
 
-CCallbackTimerWheel::TimerData::TimerData(
+TCallbackTimerWheelTimerData::TCallbackTimerWheelTimerData(
    const Milliseconds absoluteTimeout,
-   Timer &timer,
-   const UserData userData)
+   IQueueTimers::Timer &timer,
+   const IQueueTimers::UserData userData)
    :  m_ppPrevious(nullptr),
       m_pNext(nullptr),
       m_pNextTimedout(nullptr),
@@ -1174,20 +1107,19 @@ CCallbackTimerWheel::TimerData::TimerData(
       m_processingTimeout(false),
       m_deleteAfterTimeout(true)
 {
-
 }
 
-bool CCallbackTimerWheel::TimerData::DeleteAfterTimeout() const
+bool TCallbackTimerWheelTimerData::DeleteAfterTimeout() const
 {
    return m_deleteAfterTimeout;
 }
 
-bool CCallbackTimerWheel::TimerData::TimerIsSet() const
+bool TCallbackTimerWheelTimerData::TimerIsSet() const
 {
    return m_ppPrevious != nullptr;
 }
 
-Milliseconds CCallbackTimerWheel::TimerData::GetAbsoluteTimeout() const
+Milliseconds TCallbackTimerWheelTimerData::GetAbsoluteTimeout() const
 {
    // We could do it without extra data per timer, by working out where we are in the
    // wheel, we would have to walk back along the list of timers set for this time
@@ -1197,7 +1129,7 @@ Milliseconds CCallbackTimerWheel::TimerData::GetAbsoluteTimeout() const
    return m_active.absoluteTimeout;
 }
 
-bool CCallbackTimerWheel::TimerData::CancelTimer()
+bool TCallbackTimerWheelTimerData::CancelTimer()
 {
    bool timerWasSet = false;
 
@@ -1221,24 +1153,24 @@ bool CCallbackTimerWheel::TimerData::CancelTimer()
    return timerWasSet;
 }
 
-bool CCallbackTimerWheel::TimerData::HasTimedOut() const
+bool TCallbackTimerWheelTimerData::HasTimedOut() const
 {
    return m_processingTimeout;
 }
 
-void CCallbackTimerWheel::TimerData::SetDeleteAfterTimeout()
+void TCallbackTimerWheelTimerData::SetDeleteAfterTimeout()
 {
    m_deleteAfterTimeout = true;
 }
 
-void CCallbackTimerWheel::TimerData::UpdateData(
-   Timer &timer,
-   const UserData userData)
+void TCallbackTimerWheelTimerData::UpdateData(
+   IQueueTimers::Timer &timer,
+   const IQueueTimers::UserData userData)
 {
    if (m_deleteAfterTimeout)
    {
       throw CException(
-         _T("CCallbackTimerWheel::TimerData::UpdateData()"),
+         _T("TCallbackTimerWheelTimerData::UpdateData()"),
          _T("Internal Error: Can't update one shot timers or timers pending deletion"));
    }
 
@@ -1247,15 +1179,15 @@ void CCallbackTimerWheel::TimerData::UpdateData(
    m_active.userData = userData;
 }
 
-void CCallbackTimerWheel::TimerData::SetTimer(
+void TCallbackTimerWheelTimerData::SetTimer(
    const Milliseconds timeout,
-   TimerData **ppPrevious,
-   TimerData *pNext)
+   TCallbackTimerWheelTimerData **ppPrevious,
+   TCallbackTimerWheelTimerData *pNext)
 {
    if (m_ppPrevious)
    {
       throw CException(
-         _T("CCallbackTimerWheel::TimerData::SetTimer()"),
+         _T("TCallbackTimerWheelTimerData::SetTimer()"),
          _T("Internal Error: Timer is already set"));
    }
 
@@ -1273,8 +1205,8 @@ void CCallbackTimerWheel::TimerData::SetTimer(
    *ppPrevious = this;
 }
 
-CCallbackTimerWheel::TimerData *CCallbackTimerWheel::TimerData::OnTimer(
-   bool shuttingDownWhenSet)
+TCallbackTimerWheelTimerData *TCallbackTimerWheelTimerData::OnTimer(
+   const bool shuttingDownWhenSet)
 {
    m_ppPrevious = nullptr;
 
@@ -1287,26 +1219,26 @@ CCallbackTimerWheel::TimerData *CCallbackTimerWheel::TimerData::OnTimer(
    return m_pNext;
 }
 
-CCallbackTimerWheel::TimerData *CCallbackTimerWheel::TimerData::OnTimer(
+TCallbackTimerWheelTimerData *TCallbackTimerWheelTimerData::OnTimer(
    const Data &data,
    const bool shuttingDownWhenSet)
 {
    if (!data.pTimer)
    {
       throw CException(
-         _T("CCallbackTimerWheel::TimerData::OnTimer()"),
+         _T("TCallbackTimerWheelTimerData::OnTimer()"),
          _T("Internal Error: Timer not set"));
    }
 
    data.pTimer->OnTimerEx(
-      reinterpret_cast<Handle>(this),
+      reinterpret_cast<IQueueTimers::Handle>(this),
       data.userData,
       shuttingDownWhenSet);
 
    return m_processingTimeout ? m_pNextTimedout : m_pNext;
 }
 
-void CCallbackTimerWheel::TimerData::Unlink()
+void TCallbackTimerWheelTimerData::Unlink()
 {
    if (m_ppPrevious)
    {
@@ -1316,13 +1248,13 @@ void CCallbackTimerWheel::TimerData::Unlink()
    }
 }
 
-void CCallbackTimerWheel::TimerData::AddTimedOutTimers(
-   TimerData *pTimers)
+void TCallbackTimerWheelTimerData::AddTimedOutTimers(
+   TCallbackTimerWheelTimerData *pTimers)
 {
    m_pNextTimedout = pTimers;
 }
 
-CCallbackTimerWheel::TimerData *CCallbackTimerWheel::TimerData::PrepareForHandleTimeout()
+TCallbackTimerWheelTimerData *TCallbackTimerWheelTimerData::PrepareForHandleTimeout()
 {
    m_processingTimeout = true;
 
@@ -1339,35 +1271,35 @@ CCallbackTimerWheel::TimerData *CCallbackTimerWheel::TimerData::PrepareForHandle
    return m_pNextTimedout;
 }
 
-CCallbackTimerWheel::TimerData *CCallbackTimerWheel::TimerData::HandleTimeout(
+TCallbackTimerWheelTimerData *TCallbackTimerWheelTimerData::HandleTimeout(
    const bool shuttingDownWhenSet)
 {
-   TimerData *pNextTimedout = OnTimer(m_timedout, shuttingDownWhenSet);
+   auto *pNextTimedout = OnTimer(m_timedout, shuttingDownWhenSet);
 
    m_timedout.Clear();
 
    return pNextTimedout;
 }
 
-CCallbackTimerWheel::TimerData *CCallbackTimerWheel::TimerData::TimeoutHandlingComplete()
+TCallbackTimerWheelTimerData *TCallbackTimerWheelTimerData::TimeoutHandlingComplete()
 {
    m_processingTimeout = false;
 
-   TimerData *pNext = m_pNextTimedout;
+   auto *pNext = m_pNextTimedout;
 
    m_pNextTimedout = nullptr;
 
    return pNext;
 }
 
-void CCallbackTimerWheel::TimerData::AddToEnd(
-   TimerData *pTimers)
+void TCallbackTimerWheelTimerData::AddToEnd(
+   TCallbackTimerWheelTimerData *pTimers)
 {
    if (pTimers)
    {
-      TimerData *pLast = nullptr;
+      TCallbackTimerWheelTimerData *pLast = nullptr;
 
-      TimerData *pThisTimer = this;
+      auto *pThisTimer = this;
 
       while (pThisTimer)
       {
@@ -1384,27 +1316,27 @@ void CCallbackTimerWheel::TimerData::AddToEnd(
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// CCallbackTimerWheel::TimerData::Data
+// TCallbackTimerWheelTimerData::Data
 ///////////////////////////////////////////////////////////////////////////////
 
-CCallbackTimerWheel::TimerData::Data::Data()
+TCallbackTimerWheelTimerData::Data::Data()
    :  absoluteTimeout(0),
       pTimer(nullptr),
       userData(0)
 {
 }
 
-CCallbackTimerWheel::TimerData::Data::Data(
+TCallbackTimerWheelTimerData::Data::Data(
    const Milliseconds absoluteTimeout_,
-   Timer &timer,
-   const UserData userData_)
+   IQueueTimers::Timer &timer,
+   const IQueueTimers::UserData userData_)
    :  absoluteTimeout(absoluteTimeout_),
       pTimer(&timer),
       userData(userData_)
 {
 }
 
-void CCallbackTimerWheel::TimerData::Data::Clear()
+void TCallbackTimerWheelTimerData::Data::Clear()
 {
    absoluteTimeout = 0;
    pTimer = nullptr;
@@ -1421,6 +1353,12 @@ static size_t CalculateNumberOfTimers(
 {
    return (static_cast<size_t>(maximumTimeout) / timerGranularity) + 1;
 }
+
+///////////////////////////////////////////////////////////////////////////////
+// Explicit Template instantiation
+///////////////////////////////////////////////////////////////////////////////
+
+template class TCallbackTimerWheel<CCallbackTimerWheelDefaultTraits>;
 
 ///////////////////////////////////////////////////////////////////////////////
 // Namespace: JetByteTools::Core
