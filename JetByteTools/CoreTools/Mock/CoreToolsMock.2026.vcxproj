@@ -607,7 +607,6 @@
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Unicode Release|x64'">Create</PrecompiledHeader>
       <LanguageStandard>stdcpplatest</LanguageStandard>
     </ClCompile>
-    <ClCompile Include="TestCallbackTimerWheel.cpp" />
     <ClCompile Include="TestIntrusiveMultiMapNode.cpp" />
     <ClCompile Include="TestIntrusiveRedBlackTreeNode.cpp" />
     <ClCompile Include="TestThreadedCallbackTimerQueue.cpp" />

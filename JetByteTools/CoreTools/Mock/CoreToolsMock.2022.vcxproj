@@ -618,7 +618,6 @@
       <LanguageStandard>stdcpplatest</LanguageStandard>
       <BuildStlModules>false</BuildStlModules>
     </ClCompile>
-    <ClCompile Include="TestCallbackTimerWheel.cpp" />
     <ClCompile Include="TestIntrusiveMultiMapNode.cpp" />
     <ClCompile Include="TestIntrusiveRedBlackTreeNode.cpp" />
     <ClCompile Include="TestThreadedCallbackTimerQueue.cpp" />

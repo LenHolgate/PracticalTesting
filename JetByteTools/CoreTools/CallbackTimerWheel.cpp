@@ -7,7 +7,7 @@
 // Copyright (c) 2010 JetByte Limited.
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
-// of this software and associated documentation files (the “Software”), to deal
+// of this software and associated documentation files (the "Software"), to deal
 // in the Software without restriction, including without limitation the rights
 // to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
 // copies of the Software, and to permit persons to whom the Software is
@@ -180,7 +180,7 @@ TCallbackTimerWheel<traits>::~TCallbackTimerWheel()
    m_activeHandles.Clear(ActiveHandles::ClearFlags::Erase, [&](TimerData *pData) -> void {
       delete pData;
 
-      if constexpr (Traits::monitor)
+      if constexpr (traits::monitor)
       {
          m_monitor.OnTimerDeleted();
       }
@@ -377,7 +377,7 @@ size_t TCallbackTimerWheel<traits>::HandleTimeouts()
    {
       pTimers = pTimers->HandleTimeout(m_shuttingDown);
 
-      if constexpr (Traits::monitor)
+      if constexpr (traits::monitor)
       {
          m_monitor.OnTimer();
       }
@@ -442,7 +442,7 @@ void TCallbackTimerWheel<traits>::EndTimeoutHandling()
 
          delete pDeadTimer;
 
-         if constexpr (Traits::monitor)
+         if constexpr (traits::monitor)
          {
             m_monitor.OnTimerDeleted();
          }
@@ -484,7 +484,7 @@ TCallbackTimerWheel<traits>::Handle TCallbackTimerWheel<traits>::OnTimerCreated(
    }
    #endif
 
-   if constexpr (Traits::monitor)
+   if constexpr (traits::monitor)
    {
       m_monitor.OnTimerCreated();
    }
@@ -575,7 +575,7 @@ bool TCallbackTimerWheel<traits>::SetTimer(
 
       InsertTimer(actualTimeout, data, wasPending, previousOffset, pOptionalFirstToExpireHasChanged);
 
-      if constexpr (Traits::monitor)
+      if constexpr (traits::monitor)
       {
          m_monitor.OnTimerSet(wasPending);
       }
@@ -611,7 +611,7 @@ void TCallbackTimerWheel<traits>::SetTimer(
 
    InsertTimer(actualTimeout, *pData, false, 0, pOptionalFirstToExpireHasChanged);
 
-   if constexpr (Traits::monitor)
+   if constexpr (traits::monitor)
    {
       m_monitor.OnOneOffTimerSet();
    }
@@ -681,7 +681,7 @@ bool TCallbackTimerWheel<traits>::UpdateTimer(
       updated = true;
    }
 
-   if constexpr (Traits::monitor)
+   if constexpr (traits::monitor)
    {
       m_monitor.OnTimerUpdated(wasPending, updated);
    }
@@ -784,7 +784,7 @@ bool TCallbackTimerWheel<traits>::CancelTimer(
       *pOptionalFirstToExpireHasChanged = wasPending && wasSetAtThisOffset && (m_pFirstTimerSetHint != pPreviouslyFirstSetTimer);
    }
 
-   if constexpr (Traits::monitor)
+   if constexpr (traits::monitor)
    {
       m_monitor.OnTimerCancelled(wasPending);
    }
@@ -832,7 +832,7 @@ bool TCallbackTimerWheel<traits>::DestroyTimer(
 
    handle = InvalidHandleValue;
 
-   if constexpr (Traits::monitor)
+   if constexpr (traits::monitor)
    {
       m_monitor.OnTimerDestroyed(wasPending);
    }
@@ -858,7 +858,7 @@ bool TCallbackTimerWheel<traits>::DestroyTimer(
 
       delete &data;
 
-      if constexpr (Traits::monitor)
+      if constexpr (traits::monitor)
       {
          m_monitor.OnTimerDeleted();
       }

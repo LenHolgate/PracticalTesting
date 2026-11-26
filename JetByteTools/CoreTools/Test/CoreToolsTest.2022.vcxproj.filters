@@ -62,5 +62,8 @@
     <ClInclude Include="CallbackTimerFacadeTest.h">
       <Filter>Tests</Filter>
     </ClInclude>
+    <ClInclude Include="TCallbackTimerWheelTest.h">
+      <Filter>Tests</Filter>
+    </ClInclude>
   </ItemGroup>
 </Project>

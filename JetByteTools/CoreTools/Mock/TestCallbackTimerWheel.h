@@ -54,31 +54,42 @@ namespace Mock {
 // CTestCallbackTimerWheel
 ///////////////////////////////////////////////////////////////////////////////
 
-/// \ingroup Win32ToolsMocks
-
-class CTestCallbackTimerWheel : public CCallbackTimerWheel
+template <typename base>
+class TTestCallbackTimerWheel : public base
 {
    public :
 
-      CTestCallbackTimerWheel();
+      TTestCallbackTimerWheel()
+         :  base(4000)
+      {
+      }
 
-      explicit CTestCallbackTimerWheel(
-         IMonitorCallbackTimerQueue &monitor);
+      explicit TTestCallbackTimerWheel(
+         IMonitorCallbackTimerQueue &monitor)
+         :  base(monitor, 4000)
+      {
+      }
 
       /// Create a timer queue that uses the provdided instance of
       /// IProvideTickCount to obtain its tick counts rather than getting
       /// them directly from the system.
 
-      explicit CTestCallbackTimerWheel(
-         const IProvideTickCount &tickProvider);
+      explicit TTestCallbackTimerWheel(
+         const IProvideTickCount &tickProvider)
+         :  base(4000, tickProvider)
+      {
+      }
 
       /// Create a timer queue that uses the provdided instance of
       /// IProvideTickCount to obtain its tick counts rather than getting
       /// them directly from the system. Monitor it with the supplied monitor.
 
-      CTestCallbackTimerWheel(
+      TTestCallbackTimerWheel(
          IMonitorCallbackTimerQueue &monitor,
-         const IProvideTickCount &tickProvider);
+         const IProvideTickCount &tickProvider)
+         :  base(monitor, 4000, tickProvider)
+      {
+      }
 };
 
 ///////////////////////////////////////////////////////////////////////////////

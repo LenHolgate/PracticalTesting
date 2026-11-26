@@ -32,9 +32,6 @@
     <ClCompile Include="MockTimerQueueMonitor.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="TestCallbackTimerWheel.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="TestIntrusiveMultiMapNode.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

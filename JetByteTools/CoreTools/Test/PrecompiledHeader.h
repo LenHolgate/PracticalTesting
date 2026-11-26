@@ -35,6 +35,7 @@
 #include "CallbackTimerWheelTest.h"
 #include "IntrusiveMultiMapTest.h"
 #include "IntrusiveRedBlackTreeTest.h"
+#include "TCallbackTimerWheelTest.h"
 #include "ThreadedCallbackTimerQueueTest.h"
 
 ///////////////////////////////////////////////////////////////////////////////

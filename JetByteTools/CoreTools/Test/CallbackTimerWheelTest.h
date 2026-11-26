@@ -30,7 +30,6 @@
 #include "CallbackTimerQueueTestBase.h"
 
 #include "JetByteTools/CoreTools/Mock/TestCallbackTimerWheel.h"
-
 #include "JetByteTools/CoreTools/Mock/MockTickCountProvider.h"
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -45,67 +44,12 @@ namespace Test {
 // CCallbackTimerWheelTest
 ///////////////////////////////////////////////////////////////////////////////
 
-/// A test for CCallbackTimerWheel
-/// \test
-/// \ingroup Win32ToolsTests
-
-class CCallbackTimerWheelTest :
-   public TCallbackTimerQueueTestBase<
-      Mock::CTestCallbackTimerWheel,
-      CCallbackTimerWheelTest,
-      Mock::CMockTickCountProvider>
+class CCallbackTimerWheelTest
 {
-   public :
+   public:
 
-      static void TestAll(
+   static void TestAll(
          JetByteTools::Test::CTestMonitor &monitor);
-
-      static void TestConstruct();
-      static void TestGetMaximumTimeout();
-      static void TestGetNextTimeout();
-      static void TestSetTimerWhenNowNotEqualToCurrent();
-      static void TestSetTimerWhenNowMoreThanMaxTimeoutLargerThanCurrent();
-      static void TestSetTimerWhenNowMoreThanMaxTimeoutLargerThanCurrentNoOtherTimersSet();
-      static void TestOneShotTimerSetTimerWhenNowNotEqualToCurrent();
-      static void TestOneShotTimerSetTimerWhenNowMoreThanMaxTimeoutLargerThanCurrent();
-      static void TestOneShotTimerSetTimerWhenNowMoreThanMaxTimeoutLargerThanCurrentNoOtherTimersSet();
-      static void TestGetNextTimeoutWhenWheelWraps();
-
-      static void TestSetTimerFirstTimerNotChangedMultipleTimersAtSameSlot();
-      static void TestSetTimerFirstTimerNotChangedSetWithinSameSlot();
-
-      // Test traits...
-      enum traits
-      {
-         timerGranularity = 15,
-         maxTimeout = 4000,
-         creationQueriesTicks = true,
-         creationCreatesTimer = false,
-         setQueriesTicks = true,
-         failedSetQueriesTicks = true,
-         handleTimeoutQueriesTicksPerTimer = false,
-         #if (JETBYTE_PERF_TIMER_WHEEL_HANDLE_ALL_TIMERS_IN_BEGIN_TIMEOUT_HANDLING == 1)
-         beginTimeoutHandlesAllInOneCall = true,
-         #else
-         beginTimeoutHandlesAllInOneCall = false,
-         #endif
-         timersAtSameTimeAreExpiredInOrderSet = false,
-         supportsStateChangeOptimisation = true,
-      };
-
-      #if (JETBYTE_PERF_TIMER_WHEEL_VALIDATE_HANDLES == 1)
-      static constexpr bool handleValidationEnabled = true;
-      #else
-      static constexpr bool handleValidationEnabled = false;
-      #endif
-
-      #if (JETBYTE_PERF_TIMER_WHEEL_MONITORING == 1)
-      static constexpr bool monitoringEnabled = true;
-      #else
-      static constexpr bool monitoringEnabled = false;
-      #endif
-
-      static const _tstring shortName;
 };
 
 ///////////////////////////////////////////////////////////////////////////////

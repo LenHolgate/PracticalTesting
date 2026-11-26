@@ -746,6 +746,7 @@
     <ClInclude Include="IntrusiveMultiMapTest.h" />
     <ClInclude Include="IntrusiveRedBlackTreeTest.h" />
     <ClInclude Include="PrecompiledHeader.h" />
+    <ClInclude Include="TCallbackTimerWheelTest.h" />
     <ClInclude Include="ThreadedCallbackTimerQueueTest.h" />
   </ItemGroup>
   <ItemGroup>

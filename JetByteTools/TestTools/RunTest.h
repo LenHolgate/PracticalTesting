@@ -224,6 +224,49 @@ do                                                                            \
 }while(0)
 
 ///////////////////////////////////////////////////////////////////////////////
+// RUN_TEMPLATE_TEST_EX_1()
+// Note that T should be a _tstring
+// Usage: RUN_TEMPLATE_TEST_EX_1(Monitor, Class, P1, T, TestFunction);
+///////////////////////////////////////////////////////////////////////////////
+
+#define RUN_TEMPLATE_TEST_EX_1(m, c, p1, t, f)                                \
+do                                                                            \
+{                                                                             \
+   try                                                                        \
+   {                                                                          \
+      m.StartTest(t, _T(#f));                                                 \
+                                                                              \
+      c<p1>::f();                                                             \
+                                                                              \
+      m.TestComplete();                                                       \
+   }                                                                          \
+   catch (...)                                                                \
+   {                                                                          \
+      m.TestException();                                                      \
+   }                                                                          \
+}while(0)
+
+#define RUN_TEMPLATE_PERFORMANCE_TEST_EX_1(m, c, p1, t, f)                    \
+do                                                                            \
+{                                                                             \
+   try                                                                        \
+   {                                                                          \
+      const JetByteTools::Core::_tstring t_(t);                               \
+                                                                              \
+      if (m.StartPerformanceTest(t, _T(#f)))                                  \
+      {                                                                       \
+         c<p1>::f();                                                          \
+                                                                              \
+         m.TestComplete();                                                    \
+      }                                                                       \
+   }                                                                          \
+   catch (...)                                                                \
+   {                                                                          \
+      m.TestException();                                                      \
+   }                                                                          \
+}while(0)
+
+///////////////////////////////////////////////////////////////////////////////
 // RUN_TEMPLATE_TEST_EX_2()
 // Note that T should be a _tstring
 // Usage: RUN_TEMPLATE_TEST_EX_2(Monitor, Class, P1, P2, T, TestFunction);
