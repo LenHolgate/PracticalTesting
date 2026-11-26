@@ -54,6 +54,11 @@ class IMonitorCallbackTimerQueue;
 
 struct CCallbackTimerWheelDefaultTraits
 {
+   #if (JETBYTE_PERF_TIMER_WHEEL_MONITORING == 1)
+   static constexpr bool monitor = true;
+   #else
+   static constexpr bool monitor = false;
+   #endif
 };
 
 ///////////////////////////////////////////////////////////////////////////////

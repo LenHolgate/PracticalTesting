@@ -180,10 +180,11 @@ TCallbackTimerWheel<traits>::~TCallbackTimerWheel()
    m_activeHandles.Clear(ActiveHandles::ClearFlags::Erase, [&](TimerData *pData) -> void {
       delete pData;
 
-      #if (JETBYTE_PERF_TIMER_WHEEL_MONITORING == 1)
-      m_monitor.OnTimerDeleted();
-      #endif
-      });
+      if constexpr (Traits::monitor)
+      {
+         m_monitor.OnTimerDeleted();
+      }
+   });
    #endif
 
    delete [] m_pTimersStart;
@@ -376,9 +377,10 @@ size_t TCallbackTimerWheel<traits>::HandleTimeouts()
    {
       pTimers = pTimers->HandleTimeout(m_shuttingDown);
 
-      #if (JETBYTE_PERF_TIMER_WHEEL_MONITORING == 1)
-      m_monitor.OnTimer();
-      #endif
+      if constexpr (Traits::monitor)
+      {
+         m_monitor.OnTimer();
+      }
 
       timersHandled++;
    }
@@ -440,9 +442,10 @@ void TCallbackTimerWheel<traits>::EndTimeoutHandling()
 
          delete pDeadTimer;
 
-         #if (JETBYTE_PERF_TIMER_WHEEL_MONITORING == 1)
-         m_monitor.OnTimerDeleted();
-         #endif
+         if constexpr (Traits::monitor)
+         {
+            m_monitor.OnTimerDeleted();
+         }
 
          pDeadTimer = nullptr;
       }
@@ -481,9 +484,10 @@ TCallbackTimerWheel<traits>::Handle TCallbackTimerWheel<traits>::OnTimerCreated(
    }
    #endif
 
-   #if (JETBYTE_PERF_TIMER_WHEEL_MONITORING == 1)
-   m_monitor.OnTimerCreated();
-   #endif
+   if constexpr (Traits::monitor)
+   {
+      m_monitor.OnTimerCreated();
+   }
 
    return reinterpret_cast<Handle>(pData);
 }
@@ -571,9 +575,10 @@ bool TCallbackTimerWheel<traits>::SetTimer(
 
       InsertTimer(actualTimeout, data, wasPending, previousOffset, pOptionalFirstToExpireHasChanged);
 
-      #if (JETBYTE_PERF_TIMER_WHEEL_MONITORING == 1)
-      m_monitor.OnTimerSet(wasPending);
-      #endif
+      if constexpr (Traits::monitor)
+      {
+         m_monitor.OnTimerSet(wasPending);
+      }
    }
    else if (pOptionalFirstToExpireHasChanged)
    {
@@ -606,9 +611,10 @@ void TCallbackTimerWheel<traits>::SetTimer(
 
    InsertTimer(actualTimeout, *pData, false, 0, pOptionalFirstToExpireHasChanged);
 
-   #if (JETBYTE_PERF_TIMER_WHEEL_MONITORING == 1)
-   m_monitor.OnOneOffTimerSet();
-   #endif
+   if constexpr (Traits::monitor)
+   {
+      m_monitor.OnOneOffTimerSet();
+   }
 }
 
 template <typename traits>
@@ -675,9 +681,10 @@ bool TCallbackTimerWheel<traits>::UpdateTimer(
       updated = true;
    }
 
-   #if (JETBYTE_PERF_TIMER_WHEEL_MONITORING == 1)
-   m_monitor.OnTimerUpdated(wasPending, updated);
-   #endif
+   if constexpr (Traits::monitor)
+   {
+      m_monitor.OnTimerUpdated(wasPending, updated);
+   }
 
    if (pWasUpdated)
    {
@@ -777,9 +784,10 @@ bool TCallbackTimerWheel<traits>::CancelTimer(
       *pOptionalFirstToExpireHasChanged = wasPending && wasSetAtThisOffset && (m_pFirstTimerSetHint != pPreviouslyFirstSetTimer);
    }
 
-   #if (JETBYTE_PERF_TIMER_WHEEL_MONITORING == 1)
-   m_monitor.OnTimerCancelled(wasPending);
-   #endif
+   if constexpr (Traits::monitor)
+   {
+      m_monitor.OnTimerCancelled(wasPending);
+   }
 
    return wasPending;
 }
@@ -824,9 +832,10 @@ bool TCallbackTimerWheel<traits>::DestroyTimer(
 
    handle = InvalidHandleValue;
 
-   #if (JETBYTE_PERF_TIMER_WHEEL_MONITORING == 1)
-   m_monitor.OnTimerDestroyed(wasPending);
-   #endif
+   if constexpr (Traits::monitor)
+   {
+      m_monitor.OnTimerDestroyed(wasPending);
+   }
 
    if (data.HasTimedOut())
    {
@@ -849,9 +858,10 @@ bool TCallbackTimerWheel<traits>::DestroyTimer(
 
       delete &data;
 
-      #if (JETBYTE_PERF_TIMER_WHEEL_MONITORING == 1)
-      m_monitor.OnTimerDeleted();
-      #endif
+      if constexpr (Traits::monitor)
+      {
+         m_monitor.OnTimerDeleted();
+      }
    }
 
    if (wasPending)
