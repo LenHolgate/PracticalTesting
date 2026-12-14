@@ -118,6 +118,7 @@ class TCallbackTimerQueueTestBase : protected CCallbackTimerQueueTestBase
       static void TestHandleTimeoutsNoTimersSetNoTimePassed();
       static void TestHandleTimeoutsNoTimersSet();
       static void TestSetTimer();
+      static void TestSetTimerWithMaxTimeout();
       static void TestTimerIsSetWhenTimerIsSet();
       static void TestTimerIsSetWhenTimerIsNotSet();
       static void TestTimerIsSetDuringTimeoutHandling();
@@ -267,6 +268,7 @@ void TCallbackTimerQueueTestBase<Q, T, P>::TestAll(
    RUN_TEMPLATE_TEST_EX_3(monitor, TCallbackTimerQueueTestBase, Q, T, P, className, TestHandleTimeoutsNoTimersSetNoTimePassed);
    RUN_TEMPLATE_TEST_EX_3(monitor, TCallbackTimerQueueTestBase, Q, T, P, className, TestHandleTimeoutsNoTimersSet);
    RUN_TEMPLATE_TEST_EX_3(monitor, TCallbackTimerQueueTestBase, Q, T, P, className, TestSetTimer);
+   RUN_TEMPLATE_TEST_EX_3(monitor, TCallbackTimerQueueTestBase, Q, T, P, className, TestSetTimerWithMaxTimeout);
    RUN_TEMPLATE_TEST_EX_3(monitor, TCallbackTimerQueueTestBase, Q, T, P, className, TestTimerIsSetWhenTimerIsSet);
    RUN_TEMPLATE_TEST_EX_3(monitor, TCallbackTimerQueueTestBase, Q, T, P, className, TestTimerIsSetWhenTimerIsNotSet);
    RUN_TEMPLATE_TEST_EX_3(monitor, TCallbackTimerQueueTestBase, Q, T, P, className, TestTimerIsSetDuringTimeoutHandling);
@@ -535,11 +537,58 @@ void TCallbackTimerQueueTestBase<Q, T, P>::TestSetTimer()
 
       bool firstToExpireHasChanged = false;
 
-      THROW_ON_FAILURE_EX(false == timerQueue.SetTimer(handle, timer, 1000, userData, IQueueTimers::SetTimerAlways, &firstToExpireHasChanged));
+      const Milliseconds timeout = 1000;
+
+      THROW_ON_FAILURE_EX(false == timerQueue.SetTimer(handle, timer, timeout, userData, IQueueTimers::SetTimerAlways, &firstToExpireHasChanged));
 
       THROW_ON_FAILURE_EX(true == firstToExpireHasChanged);
 
       CheckTickProviderSetTimerResults(tickProvider);
+
+      const Milliseconds nextTimeoutAtQueueGranularity = T::timerGranularity == 1 ? timeout : ((timeout / T::timerGranularity) + 1) * T::timerGranularity;
+
+      THROW_IF_NOT_EQUAL_EX(timerQueue.GetNextTimeout(), nextTimeoutAtQueueGranularity);
+   }
+
+   if (T::handleValidationEnabled && T::monitoringEnabled)
+   {
+      THROW_ON_FAILURE_EX(true == monitor.NoTimersAreActive());   // If monitoring is enabled, make sure all timers have been cleaned up
+   }
+}
+
+template <class Q, class T, class P>
+void TCallbackTimerQueueTestBase<Q, T, P>::TestSetTimerWithMaxTimeout()
+{
+   Mock::CMockTimerQueueMonitor monitor;
+
+   P tickProvider;
+
+   {
+      Q timerQueue(monitor, tickProvider);
+
+      CheckConstructionResults(tickProvider);
+
+      IQueueTimers::Handle handle = timerQueue.CreateTimer();
+
+      tickProvider.CheckNoResults();
+
+      Mock::CLoggingCallbackTimer timer;
+
+      const IQueueTimers::UserData userData = 1;
+
+      bool firstToExpireHasChanged = false;
+
+      const Milliseconds timeout =  timerQueue.GetMaximumTimeout();
+
+      THROW_ON_FAILURE_EX(false == timerQueue.SetTimer(handle, timer, timeout, userData, IQueueTimers::SetTimerAlways, &firstToExpireHasChanged));
+
+      THROW_ON_FAILURE_EX(true == firstToExpireHasChanged);
+
+      CheckTickProviderSetTimerResults(tickProvider);
+
+      const Milliseconds nextTimeoutAtQueueGranularity = T::timerGranularity == 1 ? timeout : ((timeout / T::timerGranularity) + 1) * T::timerGranularity;
+
+      THROW_IF_NOT_EQUAL_EX(timerQueue.GetNextTimeout(), nextTimeoutAtQueueGranularity);
    }
 
    if (T::handleValidationEnabled && T::monitoringEnabled)

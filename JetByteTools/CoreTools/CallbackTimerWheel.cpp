@@ -268,11 +268,13 @@ Milliseconds TCallbackTimerWheel<traits>::GetNextTimeout()
          }
       }
 
-      if (nextTimeout > m_maximumTimeout)
+      const Milliseconds maximumTimeoutAtTimerGranularity = ((m_maximumTimeout / m_timerGranularity) + 1) * m_timerGranularity;
+
+      if (nextTimeout > maximumTimeoutAtTimerGranularity)
       {
          throw CException(
             _T("CCallbackTimerWheel::GetNextTimeout()"),
-            _T("Next timeout: ") + ToString(nextTimeout) + _T(" is larger than max: ") + ToString(m_maximumTimeout));
+            _T("Next timeout: ") + ToString(nextTimeout) + _T(" is larger than max: ") + ToString(maximumTimeoutAtTimerGranularity));
       }
    }
 
