@@ -1,0 +1,45 @@
+/// \defgroup CoreTools Core Tools Library
+/// \ingroup Libs
+/// These classes are generally simple wrappers around operating system primitives, done in a cross platform
+/// manner, such as events, locks, threads, etc.
+/// They provide an object oriented way to use these C-based APIs. The library also contains several more
+/// advanced classes, such as a thread pool and a timer queue, that build provide basic functionality that
+/// either is missing from platform specific APIs or that would otherwise need to be built by hand.
+
+/// \defgroup CoreSynchronization Core Synchronization primitives
+/// \ingroup CoreTools
+
+/// \defgroup CoreThreading Core Threading primitives
+/// \ingroup CoreTools
+
+/// \defgroup CoreTimers Timer management
+/// \ingroup CoreTools
+/// The timer-queue facility is a two-layer, pluggable design.
+/// The core layer contains interchangeable, deliberatelysingle-thread-only implementations of
+/// `ISupportTimerQueueFacade`: `CCallbackTimerQueue` (red-black-tree / intrusive-multimap based, O(log n)
+/// per operation)
+/// and `TCallbackTimerWheel` (bucket-array timer wheel, O(1) amortised insert/cancel at a fixed granularity).
+/// The facade layer, `CThreadedCallbackTimerQueue`, is the only thread-safe piece: it owns a worker thread
+/// and serializes all access to whichever core is plugged in.
+/// Applications that touch timers from multiple threads must use the facade; applications that are already
+/// single-threaded may use a core directly for maximum throughput.
+/// The choice of core is a performance trade-off, not a thread-safety one - both cores carry the
+/// identical single-thread-only contract.
+
+/// \defgroup CoreOpaqueUserData Opaque user data
+/// Opaque user data is the name given to the concept of storing an arbitrary number of void * pieces of
+/// 'user data' in a class. The user of the class knows what the data is, the class itself doesn't care
+/// and, to it, the data is opaque. Generally the class that supports user data inherits from
+/// IIndexedOpaqueUserData and when it's created it has x 'slots' of user data created with it. Users of
+/// the class can then store their own things in the class. Classes that allocate objects that support
+/// user data generally inherit from IProvideUserData which allows the users to request a user data 'slot'
+/// and get given an index to it. Generally users request their slots before the first object that
+/// supports user data from this allocator is allocated (so all objects have the same number of slots!).
+/// Indices are allocated by name (and this is often the name of the class doing the requesting) so that
+/// there's no need for a central repository of information relating to how many user data slots each
+/// object needs to support. An example of this code in action can be seen in the IO Tools library with
+/// the IBufferAllocator and IBuffer interfaces and the Socket Tools library with the ISocketAllocator
+/// and various socket classes. The extensible nature of this design means that it's easy for code to
+/// be layered on top of the existing code that uses (and requires) user data in the sockets or buffers
+/// and for it to require as much or as little user data as it likes.
+/// \ingroup CoreTools

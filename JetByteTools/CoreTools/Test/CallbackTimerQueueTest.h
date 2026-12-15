@@ -76,7 +76,6 @@ struct CCallbackTimerQueueTestTraits
 
 /// A test for CCallbackTimerQueue
 /// \test
-/// \ingroup Win32ToolsTests
 
 class CCallbackTimerQueueTest :
    public TCallbackTimerQueueTestBase<

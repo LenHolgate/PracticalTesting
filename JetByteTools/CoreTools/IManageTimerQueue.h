@@ -42,6 +42,12 @@ namespace Core {
 // IManagerTimerQueue
 ///////////////////////////////////////////////////////////////////////////////
 
+/// \note Threading model: As with IQueueTimers, this interface makes no thread-safety
+/// guarantee; thread safety is a property of the concrete implementation. See IQueueTimers.
+///
+/// \ingroup Timers
+/// \ingroup Interfaces
+
 class IManageTimerQueue : public IQueueTimers
 {
    public :

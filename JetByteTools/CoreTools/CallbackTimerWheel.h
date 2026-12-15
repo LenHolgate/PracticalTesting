@@ -28,6 +28,8 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 #include "Types.h"
+#include "CallbackTimerWheelMonitor.h"
+#include "CallbackTimerWheelHandleValidation.h"
 #include "ISupportTimerQueueFacade.h"
 #include "IntrusiveSet.h"
 #include "AtomicBool.h"
@@ -59,17 +61,49 @@ struct CCallbackTimerWheelDefaultTraits
    #else
    static constexpr bool monitor = false;
    #endif
+
+   #if (JETBYTE_PERF_TIMER_WHEEL_VALIDATE_HANDLES == 1)
+   static constexpr bool validateHandles = true;
+   #if (JETBYTE_PERF_TIMER_WHEEL_VALIDATE_HANDLES_NOISY_FAILURE == 1)
+   static constexpr bool validateHandlesNoisyFailure = true;
+   #else
+   static constexpr bool validateHandlesNoisyFailure = false;
+   #endif
+   #if (JETBYTE_PERF_TIMER_WHEEL_VALIDATE_HANDLES_DUMP_ON_FAILURE == 1)
+   static constexpr bool validateHandlesDumpOnFailure = true;
+   #else
+   static constexpr bool validateHandlesDumpOnFailure = false;
+   #endif
+   #else
+   static constexpr bool validateHandles = false;
+   static constexpr bool validateHandlesNoisyFailure = false;
+   static constexpr bool validateHandlesDumpOnFailure = false;
+   #endif
+
+   #if (JETBYTE_PERF_TIMER_WHEEL_HANDLE_ALL_TIMERS_IN_BEGIN_TIMEOUT_HANDLING == 1)
+   static constexpr bool beginTimeoutHandlesAllInOneCall = true;
+   #else
+   static constexpr bool beginTimeoutHandlesAllInOneCall = false;
+   #endif
 };
 
 ///////////////////////////////////////////////////////////////////////////////
 // TCallbackTimerWheelTimerData
+//
+// The CIntrusiveSetNode base is conditional on validateHandles: when handle
+// validation is enabled the node base is present (so the intrusive set can
+// store TimerData by address); when disabled the base is empty and the node
+// overhead is eliminated entirely.
 ///////////////////////////////////////////////////////////////////////////////
 
-class TCallbackTimerWheelTimerData : private  CIntrusiveSetNode
+struct TCallbackTimerWheelTimerDataEmptyBase {};
+
+template <bool validateHandles>
+class TCallbackTimerWheelTimerData : private std::conditional_t<validateHandles, CIntrusiveSetNode, TCallbackTimerWheelTimerDataEmptyBase>
 {
    public :
 
-      template <class CallbackTimerWheelTimerData> friend class TIntrusiveRedBlackTreeNodeIsBaseClass;
+      template <class TCallbackTimerWheelTimerData> friend class TIntrusiveRedBlackTreeNodeIsBaseClass;
 
       typedef IQueueTimers::Timer Timer;
       typedef IQueueTimers::UserData UserData;
@@ -169,13 +203,37 @@ class TCallbackTimerWheelTimerData : private  CIntrusiveSetNode
 // TCallbackTimerWheel
 ///////////////////////////////////////////////////////////////////////////////
 
+/// \note Threading model: Like CCallbackTimerQueue, this class is deliberately
+/// NOT thread-safe. It is an alternative single-threaded core implementation of
+/// the timer-queue facility - a bucket-array "timer wheel" rather than a
+/// red-black-tree queue. Its timer-management methods (CreateTimer, SetTimer,
+/// UpdateTimer, CancelTimer, DestroyTimer, TimerIsSet) perform no internal
+/// synchronization and must be called from one single thread, typically the same
+/// thread that drives timeout handling.
+/// For multi-threaded use, wrap an instance in CThreadedCallbackTimerQueue, which
+/// serializes all access with an internal lock and runs timeout handling on a
+/// dedicated background thread. Because CThreadedCallbackTimerQueue accepts any
+/// ISupportTimerQueueFacade, CCallbackTimerQueue and TCallbackTimerWheel are
+/// interchangeable cores behind the same thread-safe facade.
+///
+/// \note Performance: The timer wheel offers O(1) amortised insert/cancel at a
+/// fixed granularity, versus O(log n) for the red-black-tree based
+/// CCallbackTimerQueue. CAVEAT: when the traits' validateHandles constant is
+/// enabled (the default), every handle is validated against an intrusive set
+/// (TIntrusiveSet<TimerData>, itself a red-black tree), which adds an O(log n)
+/// lookup per operation. The true O(1) advantage therefore only holds with
+/// handle validation disabled. Benchmark both configurations before choosing
+/// the wheel over the tree on performance grounds.
+///
+/// \ingroup Timers
+
 template <typename traits>
 class TCallbackTimerWheel :
    public ISupportTimerQueueFacade
 {
    public :
 
-      typedef TCallbackTimerWheelTimerData TimerData;
+      typedef TCallbackTimerWheelTimerData<traits::validateHandles> TimerData;
 
       typedef traits Traits;
 
@@ -328,17 +386,17 @@ class TCallbackTimerWheel :
       TimerData *PrepareTimersForHandleTimeout(
          TimerData *pTimers);
 
-      IMonitorCallbackTimerQueue &m_monitor;
+      const size_t m_numTimers;
+
+      const IProvideTickCount &m_tickCountProvider;
 
       const Milliseconds m_maximumTimeout;
 
       const Milliseconds m_timerGranularity;
 
-      const size_t m_numTimers;
-
-      const IProvideTickCount &m_tickCountProvider;
-
       Milliseconds m_currentTime;
+
+      CAtomicBool m_shuttingDown;
 
       TimerData **m_pTimersStart;
 
@@ -350,19 +408,15 @@ class TCallbackTimerWheel :
 
       size_t m_numTimersSet;
 
-      #if (JETBYTE_PERF_TIMER_WHEEL_VALIDATE_HANDLES == 1)
-      typedef TIntrusiveSet<TimerData> ActiveHandles;
-
-      ActiveHandles m_activeHandles;
-      #endif
-
       TimerData *m_pTimeoutsToBeHandled;
 
       TimerData *m_pTimeoutsThatHaveBeenHandled;
 
-      CAtomicBool m_shuttingDown;
-
       CLockableObject m_lock;
+
+      TCallbackTimerWheelHandleValidation<traits, TimerData> m_activeHandles;
+
+      TCallbackTimerWheelMonitor<traits> m_monitor;
 };
 
 typedef TCallbackTimerWheel<CCallbackTimerWheelDefaultTraits> CCallbackTimerWheel;

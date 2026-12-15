@@ -45,6 +45,13 @@ namespace Core {
 /// IQueueTimers::Timer::OnTimer() method called when the timer expires.
 /// See <a href="http://www.lenholgate.com/archives/000389.html">here</a>
 /// for more details.
+///
+/// \note Threading model: This interface defines no thread-safety guarantee of its
+/// own. Whether an implementation is safe to use from multiple threads depends on
+/// the concrete class - CThreadedCallbackTimerQueue is thread-safe, whereas
+/// CCallbackTimerQueue and TCallbackTimerWheel are deliberately single-thread-only.
+/// Consult the concrete class documentation before sharing an implementation across threads.
+///
 /// \ingroup Timers
 /// \ingroup Interfaces
 /// \ingroup ProtectedDestructors

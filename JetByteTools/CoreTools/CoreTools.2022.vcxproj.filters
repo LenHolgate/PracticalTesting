@@ -349,6 +349,15 @@
     <ClInclude Include="ISupportTimerQueueFacade.h">
       <Filter>Interfaces</Filter>
     </ClInclude>
+    <ClInclude Include="CallbackTimerWheelMonitor.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="CallbackTimerWheelHandleValidation.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="CrashDumpGenerator.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="CallbackTimerQueue.cpp">

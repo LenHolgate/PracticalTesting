@@ -256,6 +256,11 @@
 #define JETBYTE_COMPILER_NAME_W L"VS2026 (18.0) [Insiders 11709.129]"
 #define JETBYTE_COMPILER_LONG_NAME_A "Visual Studio 2026 (18.0) [Insiders 11709.129]"
 #define JETBYTE_COMPILER_LONG_NAME_W L"Visual Studio 2026 (18.0) [Insiders 11709.129]"
+#elif (_MSC_VER == 1952)
+#define JETBYTE_COMPILER_NAME_A "VS2026 (18.0) [Insiders 12308.306]"
+#define JETBYTE_COMPILER_NAME_W L"VS2026 (18.0) [Insiders 12308.306]"
+#define JETBYTE_COMPILER_LONG_NAME_A "Visual Studio 2026 (18.0) [Insiders 12308.306]"
+#define JETBYTE_COMPILER_LONG_NAME_W L"Visual Studio 2026 (18.0) [Insiders 12308.306]"
 #elif (JETBYTE_ALLOW_UNTESTED_COMPILE_ENV == 0)
 #error Unsupported compiler. Define JETBYTE_ALLOW_UNTESTED_COMPILE_ENV to 1 to allow build
 // Note that you should contact JetByte Limited for code updates to allow the code to build

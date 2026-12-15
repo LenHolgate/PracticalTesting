@@ -38,19 +38,17 @@
 #include "DebugTrace.h"
 #include "CheckedMemset.h"
 
-#if (JETBYTE_PERF_TIMER_WHEEL_VALIDATE_HANDLES_DUMP_ON_FAILURE == 1)
-#include "CrashDumpGenerator.h"
-#endif
-
 #pragma hdrstop
 
 #include <algorithm>          // for min
+#include <memory>             // for unique_ptr;
 
 ///////////////////////////////////////////////////////////////////////////////
 // Using directives
 ///////////////////////////////////////////////////////////////////////////////
 
 using std::min;
+using std::unique_ptr;
 
 ///////////////////////////////////////////////////////////////////////////////
 // Namespace: JetByteTools::Core
@@ -149,12 +147,13 @@ TCallbackTimerWheel<traits>::TCallbackTimerWheel(
    const Milliseconds maximumTimeout,
    const Milliseconds timerGranularity,
    const IProvideTickCount &tickCountProvider)
-   :  m_monitor(monitor),
+   :  
+      m_numTimers(CalculateNumberOfTimers(maximumTimeout, timerGranularity)),
+      m_tickCountProvider(tickCountProvider),
       m_maximumTimeout(maximumTimeout),
       m_timerGranularity(timerGranularity),
-      m_numTimers(CalculateNumberOfTimers(m_maximumTimeout, m_timerGranularity)),
-      m_tickCountProvider(tickCountProvider),
       m_currentTime(m_tickCountProvider.GetTickCount()),
+      m_shuttingDown(false),
       m_pTimersStart(CreateTimerWheel(m_numTimers)),
       m_pTimersEnd(m_pTimersStart + m_numTimers),
       m_pNow(m_pTimersStart),
@@ -162,7 +161,7 @@ TCallbackTimerWheel<traits>::TCallbackTimerWheel(
       m_numTimersSet(0),
       m_pTimeoutsToBeHandled(nullptr),
       m_pTimeoutsThatHaveBeenHandled(nullptr),
-      m_shuttingDown(false)
+      m_monitor(monitor)
 {
 }
 
@@ -173,19 +172,12 @@ TCallbackTimerWheel<traits>::~TCallbackTimerWheel()
 
    WaitForShutdownToComplete();
 
-   #if (JETBYTE_PERF_TIMER_WHEEL_VALIDATE_HANDLES == 1)
-   // MUST use Erase as we delete the node and Fast/FastAndDirty both require the nodes
-   // to continue to exist so that the iteration can continue.
-
-   m_activeHandles.Clear(ActiveHandles::ClearFlags::Erase, [&](TimerData *pData) -> void {
+   // No-op when validation is disabled via traits::validateHandles
+   m_activeHandles.ClearActiveHandles([&](TimerData *pData) -> void {
       delete pData;
-
-      if constexpr (traits::monitor)
-      {
-         m_monitor.OnTimerDeleted();
-      }
+      // No-op when validation is disabled via traits::monitoring
+      m_monitor.OnTimerDeleted();
    });
-   #endif
 
    delete [] m_pTimersStart;
 
@@ -332,15 +324,14 @@ bool TCallbackTimerWheel<traits>::BeginTimeoutHandling()
    {
       const auto now = m_tickCountProvider.GetTickCount() + (m_shuttingDown ? m_maximumTimeout : 0);
 
-      #if (JETBYTE_PERF_TIMER_WHEEL_HANDLE_ALL_TIMERS_IN_BEGIN_TIMEOUT_HANDLING == 1)
+      bool processAllTimers = m_shuttingDown;
 
-      auto *pNewTimeouts = GetAllTimersToProcess(now);
+      if constexpr (traits::beginTimeoutHandlesAllInOneCall)
+      {
+         processAllTimers = true;
+      }
 
-      #else
-
-      auto *pNewTimeouts = GetTimersToProcess(now);
-
-      #endif
+      auto *pNewTimeouts = processAllTimers ? GetAllTimersToProcess(now) : GetTimersToProcess(now);
 
       if (pNewTimeouts)
       {
@@ -379,10 +370,8 @@ size_t TCallbackTimerWheel<traits>::HandleTimeouts()
    {
       pTimers = pTimers->HandleTimeout(m_shuttingDown);
 
-      if constexpr (traits::monitor)
-      {
-         m_monitor.OnTimer();
-      }
+      // No-op when validation is disabled via traits::monitoring
+      m_monitor.OnTimer();
 
       timersHandled++;
    }
@@ -425,29 +414,13 @@ void TCallbackTimerWheel<traits>::EndTimeoutHandling()
 
       if (pDeadTimer)
       {
-         #if (JETBYTE_PERF_TIMER_WHEEL_VALIDATE_HANDLES == 1)
-         if (!m_activeHandles.Erase(pDeadTimer))
-         {
-            #if (JETBYTE_PERF_TIMER_WHEEL_VALIDATE_HANDLES_NOISY_FAILURE == 1)
-            OutputEx(_T("CCallbackTimerWheel::EndTimeoutHandling() - Invalid handle"));
-            #endif
-
-            #if (JETBYTE_PERF_TIMER_WHEEL_VALIDATE_HANDLES_DUMP_ON_FAILURE == 1)
-            CCrashDumpGenerator::GenerateDumpHere(_T("TimerWheelDeleteInvalidHandle"), CCrashDumpGenerator::PerDumpTypeMaxDumpLimits);
-            #endif
-
-            throw CException(
-               _T("CCallbackTimerWheel::EndTimeoutHandling()"),
-               _T("Invalid handle"));
-         }
-         #endif
+         // No-op when validation is disabled via traits::validateHandles
+         m_activeHandles.RemoveActiveHandle(*pDeadTimer, true);
 
          delete pDeadTimer;
 
-         if constexpr (traits::monitor)
-         {
-            m_monitor.OnTimerDeleted();
-         }
+         // No-op when validation is disabled via traits::monitoring
+         m_monitor.OnTimerDeleted();
 
          pDeadTimer = nullptr;
       }
@@ -457,39 +430,24 @@ void TCallbackTimerWheel<traits>::EndTimeoutHandling()
 template <typename traits>
 IQueueTimers::Handle TCallbackTimerWheel<traits>::CreateTimer()
 {
-#pragma warning(suppress: 28197) // Possibly leaking memory. No, we're not.
-   const auto *pData = new TimerData();
+   unique_ptr<TimerData> spData(new TimerData());
 
-   return OnTimerCreated(pData);
+   auto handle = OnTimerCreated(spData.get());
+
+   spData.release();
+
+   return handle;
 }
 
 template <typename traits>
 TCallbackTimerWheel<traits>::Handle TCallbackTimerWheel<traits>::OnTimerCreated(
    const TimerData *pData)
 {
-   #if (JETBYTE_PERF_TIMER_WHEEL_VALIDATE_HANDLES == 1)
-   if (!m_activeHandles.Insert(pData).second)
-   {
-      const _tstring errorMessage = _T("Timer handle: ") + ToString(reinterpret_cast<Handle>(pData)) + _T(" is already in the handle map");
+   // No-op when validation is disabled via traits::validateHandles
+   m_activeHandles.AddActiveHandle(*pData);
 
-      #if (JETBYTE_PERF_TIMER_WHEEL_VALIDATE_HANDLES_NOISY_FAILURE == 1)
-      OutputEx(_T("CCallbackTimerWheel::OnTimerCreated() - ") + errorMessage);
-      #endif
-
-      #if (JETBYTE_PERF_TIMER_WHEEL_VALIDATE_HANDLES_DUMP_ON_FAILURE == 1)
-      CCrashDumpGenerator::GenerateDumpHere(_T("TimerWheelDuplicateHandleInsert"), CCrashDumpGenerator::PerDumpTypeMaxDumpLimits);
-      #endif
-
-      throw CException(
-         _T("CCallbackTimerWheel::OnTimerCreated()"),
-         errorMessage);
-   }
-   #endif
-
-   if constexpr (traits::monitor)
-   {
-      m_monitor.OnTimerCreated();
-   }
+   // No-op when validation is disabled via traits::monitoring
+   m_monitor.OnTimerCreated();
 
    return reinterpret_cast<Handle>(pData);
 }
@@ -577,10 +535,8 @@ bool TCallbackTimerWheel<traits>::SetTimer(
 
       InsertTimer(actualTimeout, data, wasPending, previousOffset, pOptionalFirstToExpireHasChanged);
 
-      if constexpr (traits::monitor)
-      {
-         m_monitor.OnTimerSet(wasPending);
-      }
+      // No-op when validation is disabled via traits::monitoring
+      m_monitor.OnTimerSet(wasPending);
    }
    else if (pOptionalFirstToExpireHasChanged)
    {
@@ -613,10 +569,8 @@ void TCallbackTimerWheel<traits>::SetTimer(
 
    InsertTimer(actualTimeout, *pData, false, 0, pOptionalFirstToExpireHasChanged);
 
-   if constexpr (traits::monitor)
-   {
-      m_monitor.OnOneOffTimerSet();
-   }
+   // No-op when validation is disabled via traits::monitoring
+   m_monitor.OnOneOffTimerSet();
 }
 
 template <typename traits>
@@ -683,10 +637,8 @@ bool TCallbackTimerWheel<traits>::UpdateTimer(
       updated = true;
    }
 
-   if constexpr (traits::monitor)
-   {
-      m_monitor.OnTimerUpdated(wasPending, updated);
-   }
+   // No-op when validation is disabled via traits::monitoring
+   m_monitor.OnTimerUpdated(wasPending, updated);
 
    if (pWasUpdated)
    {
@@ -786,10 +738,8 @@ bool TCallbackTimerWheel<traits>::CancelTimer(
       *pOptionalFirstToExpireHasChanged = wasPending && wasSetAtThisOffset && (m_pFirstTimerSetHint != pPreviouslyFirstSetTimer);
    }
 
-   if constexpr (traits::monitor)
-   {
-      m_monitor.OnTimerCancelled(wasPending);
-   }
+   // No-op when validation is disabled via traits::monitoring
+   m_monitor.OnTimerCancelled(wasPending);
 
    return wasPending;
 }
@@ -834,10 +784,8 @@ bool TCallbackTimerWheel<traits>::DestroyTimer(
 
    handle = InvalidHandleValue;
 
-   if constexpr (traits::monitor)
-   {
-      m_monitor.OnTimerDestroyed(wasPending);
-   }
+      // No-op when validation is disabled via traits::monitoring
+   m_monitor.OnTimerDestroyed(wasPending);
 
    if (data.HasTimedOut())
    {
@@ -845,25 +793,13 @@ bool TCallbackTimerWheel<traits>::DestroyTimer(
    }
    else
    {
-      #if (JETBYTE_PERF_TIMER_WHEEL_VALIDATE_HANDLES == 1)
-      if (!m_activeHandles.Erase(&data))
-      {
-         #if (JETBYTE_PERF_TIMER_WHEEL_VALIDATE_HANDLES_NOISY_FAILURE == 1)
-         OutputEx(_T("CCallbackTimerWheel::DestroyTimer()- Invalid handle"));
-         #endif
-
-         #if (JETBYTE_PERF_TIMER_WHEEL_VALIDATE_HANDLES_DUMP_ON_FAILURE == 1)
-         CCrashDumpGenerator::GenerateDumpHere(_T("TimerWheelDeleteInvalidHandle"), CCrashDumpGenerator::PerDumpTypeMaxDumpLimits);
-         #endif
-      }
-      #endif
+      // No-op when validation is disabled via traits::validateHandles
+      m_activeHandles.RemoveActiveHandle(data, false);
 
       delete &data;
 
-      if constexpr (traits::monitor)
-      {
-         m_monitor.OnTimerDeleted();
-      }
+      // No-op when validation is disabled via traits::monitoring
+      m_monitor.OnTimerDeleted();
    }
 
    if (wasPending)
@@ -893,42 +829,14 @@ TCallbackTimerWheel<traits>::TimerData &TCallbackTimerWheel<traits>::ValidateHan
 
    auto *pData = reinterpret_cast<TimerData *>(handle);
 
-   #if (JETBYTE_PERF_TIMER_WHEEL_VALIDATE_HANDLES == 1)
-   const ActiveHandles::Iterator it = m_activeHandles.Find(pData);
-
-   if (it == m_activeHandles.End())
-   {
-      // The following warning is generated when /Wp64 is set in a 32bit build. At present I think
-      // it's due to some confusion, and even if it isn't then it's not that crucial...
-      #pragma warning(push, 4)
-      #pragma warning(disable: 4244)
-      const _tstring errorMessage = _T("Invalid timer handle: ") + ToString(handle);
-      #pragma warning(pop)
-
-      #if (JETBYTE_PERF_TIMER_WHEEL_VALIDATE_HANDLES_NOISY_FAILURE == 1)
-      OutputEx(_T("CCallbackTimerWheel::ValidateHandle() - ") + errorMessage);
-      #endif
-
-      #if (JETBYTE_PERF_TIMER_WHEEL_VALIDATE_HANDLES_DUMP_ON_FAILURE == 1)
-      CCrashDumpGenerator::GenerateDumpHere(_T("TimerWheelInvalidHandle"), CCrashDumpGenerator::PerDumpTypeMaxDumpLimits);
-      #endif
-
-      throw CException(
-         _T("CCallbackTimerWheel::ValidateHandle()"),
-         errorMessage);
-   }
-   #endif
+   // No-op when validation is disabled via traits::validateHandles
+   m_activeHandles.ValidateHandle(*pData);
 
    if (pData->DeleteAfterTimeout())
    {
-      // The following warning is generated when /Wp64 is set in a 32bit build. At present I think
-      // it's due to some confusion, and even if it isn't then it's not that crucial...
-      #pragma warning(push, 4)
-      #pragma warning(disable: 4244)
       throw CException(
          _T("CCallbackTimerWheel::ValidateHandle()"),
          _T("Invalid timer handle: ") + ToString(handle));
-      #pragma warning(pop)
    }
 
    return *pData;
@@ -1065,6 +973,8 @@ TCallbackTimerWheel<traits>::TimerData *TCallbackTimerWheel<traits>::GetTimersTo
    if (pTimers)
    {
       m_pFirstTimerSetHint = nullptr;
+
+      PrepareTimersForHandleTimeout(pTimers);
    }
 
    return pTimers;
@@ -1099,7 +1009,8 @@ TCallbackTimerWheel<traits>::TimerData **TCallbackTimerWheel<traits>::CreateTime
 // TCallbackTimerWheelTimerData
 ///////////////////////////////////////////////////////////////////////////////
 
-TCallbackTimerWheelTimerData::TCallbackTimerWheelTimerData()
+template <bool validateHandles>
+TCallbackTimerWheelTimerData<validateHandles>::TCallbackTimerWheelTimerData()
    :  m_ppPrevious(nullptr),
       m_pNext(nullptr),
       m_pNextTimedout(nullptr),
@@ -1108,7 +1019,8 @@ TCallbackTimerWheelTimerData::TCallbackTimerWheelTimerData()
 {
 }
 
-TCallbackTimerWheelTimerData::TCallbackTimerWheelTimerData(
+template <bool validateHandles>
+TCallbackTimerWheelTimerData<validateHandles>::TCallbackTimerWheelTimerData(
    const Milliseconds absoluteTimeout,
    IQueueTimers::Timer &timer,
    const IQueueTimers::UserData userData)
@@ -1121,17 +1033,20 @@ TCallbackTimerWheelTimerData::TCallbackTimerWheelTimerData(
 {
 }
 
-bool TCallbackTimerWheelTimerData::DeleteAfterTimeout() const
+template <bool validateHandles>
+bool TCallbackTimerWheelTimerData<validateHandles>::DeleteAfterTimeout() const
 {
    return m_deleteAfterTimeout;
 }
 
-bool TCallbackTimerWheelTimerData::TimerIsSet() const
+template <bool validateHandles>
+bool TCallbackTimerWheelTimerData<validateHandles>::TimerIsSet() const
 {
    return m_ppPrevious != nullptr;
 }
 
-Milliseconds TCallbackTimerWheelTimerData::GetAbsoluteTimeout() const
+template <bool validateHandles>
+Milliseconds TCallbackTimerWheelTimerData<validateHandles>::GetAbsoluteTimeout() const
 {
    // We could do it without extra data per timer, by working out where we are in the
    // wheel, we would have to walk back along the list of timers set for this time
@@ -1141,7 +1056,8 @@ Milliseconds TCallbackTimerWheelTimerData::GetAbsoluteTimeout() const
    return m_active.absoluteTimeout;
 }
 
-bool TCallbackTimerWheelTimerData::CancelTimer()
+template <bool validateHandles>
+bool TCallbackTimerWheelTimerData<validateHandles>::CancelTimer()
 {
    bool timerWasSet = false;
 
@@ -1165,24 +1081,27 @@ bool TCallbackTimerWheelTimerData::CancelTimer()
    return timerWasSet;
 }
 
-bool TCallbackTimerWheelTimerData::HasTimedOut() const
+template <bool validateHandles>
+bool TCallbackTimerWheelTimerData<validateHandles>::HasTimedOut() const
 {
    return m_processingTimeout;
 }
 
-void TCallbackTimerWheelTimerData::SetDeleteAfterTimeout()
+template <bool validateHandles>
+void TCallbackTimerWheelTimerData<validateHandles>::SetDeleteAfterTimeout()
 {
    m_deleteAfterTimeout = true;
 }
 
-void TCallbackTimerWheelTimerData::UpdateData(
+template <bool validateHandles>
+void TCallbackTimerWheelTimerData<validateHandles>::UpdateData(
    IQueueTimers::Timer &timer,
    const IQueueTimers::UserData userData)
 {
    if (m_deleteAfterTimeout)
    {
       throw CException(
-         _T("TCallbackTimerWheelTimerData::UpdateData()"),
+         _T("TCallbackTimerWheelTimerData<validateHandles>::UpdateData()"),
          _T("Internal Error: Can't update one shot timers or timers pending deletion"));
    }
 
@@ -1191,15 +1110,16 @@ void TCallbackTimerWheelTimerData::UpdateData(
    m_active.userData = userData;
 }
 
-void TCallbackTimerWheelTimerData::SetTimer(
+template <bool validateHandles>
+void TCallbackTimerWheelTimerData<validateHandles>::SetTimer(
    const Milliseconds timeout,
-   TCallbackTimerWheelTimerData **ppPrevious,
-   TCallbackTimerWheelTimerData *pNext)
+   TCallbackTimerWheelTimerData<validateHandles> **ppPrevious,
+   TCallbackTimerWheelTimerData<validateHandles> *pNext)
 {
    if (m_ppPrevious)
    {
       throw CException(
-         _T("TCallbackTimerWheelTimerData::SetTimer()"),
+         _T("TCallbackTimerWheelTimerData<validateHandles>::SetTimer()"),
          _T("Internal Error: Timer is already set"));
    }
 
@@ -1217,7 +1137,8 @@ void TCallbackTimerWheelTimerData::SetTimer(
    *ppPrevious = this;
 }
 
-TCallbackTimerWheelTimerData *TCallbackTimerWheelTimerData::OnTimer(
+template <bool validateHandles>
+TCallbackTimerWheelTimerData<validateHandles> *TCallbackTimerWheelTimerData<validateHandles>::OnTimer(
    const bool shuttingDownWhenSet)
 {
    m_ppPrevious = nullptr;
@@ -1231,14 +1152,15 @@ TCallbackTimerWheelTimerData *TCallbackTimerWheelTimerData::OnTimer(
    return m_pNext;
 }
 
-TCallbackTimerWheelTimerData *TCallbackTimerWheelTimerData::OnTimer(
+template <bool validateHandles>
+TCallbackTimerWheelTimerData<validateHandles> *TCallbackTimerWheelTimerData<validateHandles>::OnTimer(
    const Data &data,
    const bool shuttingDownWhenSet)
 {
    if (!data.pTimer)
    {
       throw CException(
-         _T("TCallbackTimerWheelTimerData::OnTimer()"),
+         _T("TCallbackTimerWheelTimerData<validateHandles>::OnTimer()"),
          _T("Internal Error: Timer not set"));
    }
 
@@ -1250,7 +1172,8 @@ TCallbackTimerWheelTimerData *TCallbackTimerWheelTimerData::OnTimer(
    return m_processingTimeout ? m_pNextTimedout : m_pNext;
 }
 
-void TCallbackTimerWheelTimerData::Unlink()
+template <bool validateHandles>
+void TCallbackTimerWheelTimerData<validateHandles>::Unlink()
 {
    if (m_ppPrevious)
    {
@@ -1260,13 +1183,15 @@ void TCallbackTimerWheelTimerData::Unlink()
    }
 }
 
-void TCallbackTimerWheelTimerData::AddTimedOutTimers(
-   TCallbackTimerWheelTimerData *pTimers)
+template <bool validateHandles>
+void TCallbackTimerWheelTimerData<validateHandles>::AddTimedOutTimers(
+   TCallbackTimerWheelTimerData<validateHandles> *pTimers)
 {
    m_pNextTimedout = pTimers;
 }
 
-TCallbackTimerWheelTimerData *TCallbackTimerWheelTimerData::PrepareForHandleTimeout()
+template <bool validateHandles>
+TCallbackTimerWheelTimerData<validateHandles> *TCallbackTimerWheelTimerData<validateHandles>::PrepareForHandleTimeout()
 {
    m_processingTimeout = true;
 
@@ -1283,7 +1208,8 @@ TCallbackTimerWheelTimerData *TCallbackTimerWheelTimerData::PrepareForHandleTime
    return m_pNextTimedout;
 }
 
-TCallbackTimerWheelTimerData *TCallbackTimerWheelTimerData::HandleTimeout(
+template <bool validateHandles>
+TCallbackTimerWheelTimerData<validateHandles> *TCallbackTimerWheelTimerData<validateHandles>::HandleTimeout(
    const bool shuttingDownWhenSet)
 {
    auto *pNextTimedout = OnTimer(m_timedout, shuttingDownWhenSet);
@@ -1293,7 +1219,8 @@ TCallbackTimerWheelTimerData *TCallbackTimerWheelTimerData::HandleTimeout(
    return pNextTimedout;
 }
 
-TCallbackTimerWheelTimerData *TCallbackTimerWheelTimerData::TimeoutHandlingComplete()
+template <bool validateHandles>
+TCallbackTimerWheelTimerData<validateHandles> *TCallbackTimerWheelTimerData<validateHandles>::TimeoutHandlingComplete()
 {
    m_processingTimeout = false;
 
@@ -1304,12 +1231,13 @@ TCallbackTimerWheelTimerData *TCallbackTimerWheelTimerData::TimeoutHandlingCompl
    return pNext;
 }
 
-void TCallbackTimerWheelTimerData::AddToEnd(
-   TCallbackTimerWheelTimerData *pTimers)
+template <bool validateHandles>
+void TCallbackTimerWheelTimerData<validateHandles>::AddToEnd(
+   TCallbackTimerWheelTimerData<validateHandles> *pTimers)
 {
    if (pTimers)
    {
-      TCallbackTimerWheelTimerData *pLast = nullptr;
+      TCallbackTimerWheelTimerData<validateHandles> *pLast = nullptr;
 
       auto *pThisTimer = this;
 
@@ -1328,17 +1256,19 @@ void TCallbackTimerWheelTimerData::AddToEnd(
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// TCallbackTimerWheelTimerData::Data
+// TCallbackTimerWheelTimerData<validateHandles>::Data
 ///////////////////////////////////////////////////////////////////////////////
 
-TCallbackTimerWheelTimerData::Data::Data()
+template <bool validateHandles>
+TCallbackTimerWheelTimerData<validateHandles>::Data::Data()
    :  absoluteTimeout(0),
       pTimer(nullptr),
       userData(0)
 {
 }
 
-TCallbackTimerWheelTimerData::Data::Data(
+template <bool validateHandles>
+TCallbackTimerWheelTimerData<validateHandles>::Data::Data(
    const Milliseconds absoluteTimeout_,
    IQueueTimers::Timer &timer,
    const IQueueTimers::UserData userData_)
@@ -1348,7 +1278,8 @@ TCallbackTimerWheelTimerData::Data::Data(
 {
 }
 
-void TCallbackTimerWheelTimerData::Data::Clear()
+template <bool validateHandles>
+void TCallbackTimerWheelTimerData<validateHandles>::Data::Clear()
 {
    absoluteTimeout = 0;
    pTimer = nullptr;
@@ -1371,6 +1302,9 @@ static size_t CalculateNumberOfTimers(
 ///////////////////////////////////////////////////////////////////////////////
 
 template class TCallbackTimerWheel<CCallbackTimerWheelDefaultTraits>;
+
+template class TCallbackTimerWheelTimerData<true>;
+template class TCallbackTimerWheelTimerData<false>;
 
 ///////////////////////////////////////////////////////////////////////////////
 // Namespace: JetByteTools::Core

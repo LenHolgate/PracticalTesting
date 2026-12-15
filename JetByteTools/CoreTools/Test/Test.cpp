@@ -97,7 +97,7 @@ int main(int /*argc*/, char ** /*argv*/)
       CCallbackTimerFacadeTest::TestAll(monitor);
       CThreadedCallbackTimerQueueTest::TestAll(monitor);
 
-      size_t expectedTests = 442;
+      size_t expectedTests = 829;
 
       ok = monitor.Report(expectedTests);
    }

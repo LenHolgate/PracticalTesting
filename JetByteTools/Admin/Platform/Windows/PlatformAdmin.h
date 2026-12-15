@@ -63,7 +63,7 @@
 /// This is the latest compiler version that we've tested on.
 /// You might get away with later versions but, we don't support them yet.
 
-#define JETBYTE_LATEST_TESTED_COMPILER_VERSION 1951
+#define JETBYTE_LATEST_TESTED_COMPILER_VERSION 1952
 
 // JETBYTE_ALLOW_UNTESTED_COMPILE_ENV
 // Define as 1 to suppress the errors for building with a later compile environment than

@@ -64,6 +64,21 @@ class IMonitorThreadedCallbackTimerQueue;
 /// supply your own implementation of IManageTimerQueue.
 /// See <a href="http://www.lenholgate.com/archives/000381.html">here</a> for
 /// more details.
+///
+/// \note Threading model: This class IS thread-safe and is the recommended public
+/// interface for multi-threaded applications. It serializes every call into the
+/// underlying timer-queue implementation with an internal lock and drives timeout
+/// handling on a dedicated background thread. The implementation is any
+/// ISupportTimerQueueFacade - by default CCallbackTimerQueue (red-black-tree
+/// based), but TCallbackTimerWheel (timer-wheel based) or a user-supplied
+/// implementation can be plugged in instead. Use this class — rather than either
+/// core directly - whenever timers may be touched from more than one thread.
+///
+/// \note Design: This facade implements the smaller IHandleTimerQueueTimeouts
+/// interface, NOT ISupportTimerQueueFacade. It deliberately does not expose
+/// GetNextTimeout/HandleTimeouts publicly, because it drives the inner core
+/// internally. This is intentional interface segregation, not an omission.
+///
 /// \ingroup Timers
 /// \ingroup Threading
 

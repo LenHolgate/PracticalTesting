@@ -52,7 +52,15 @@ namespace Test {
 ///////////////////////////////////////////////////////////////////////////////
 
 /// \test
-/// \ingroup Win32ToolsTests
+/// \note Configuration: Behaviour is controlled by compile-time macros
+/// (JETBYTE_CORE_INTRUSIVE_MULTI_MAP_VALIDATE_ON_EVERY_OPERATION,
+/// ..._INTERNAL_STATE_FAILURE_EXCEPTIONS, ..._ENABLE_ITERATOR_VALIDATION, etc.).
+/// Iterator-invalidation and exception-throwing tests are gated on these macros;
+/// the test suite assumes the default configuration. Coverage is
+/// configuration-dependent - see the test report for which macros each test
+/// requires.
+///
+/// \ingroup Containers
 
 class CIntrusiveMultiMapTest
 {

@@ -8,7 +8,7 @@
 // Copyright (c) 2014 JetByte Limited.
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
-// of this software and associated documentation files (the “Software”), to deal
+// of this software and associated documentation files (the "Software"), to deal
 // in the Software without restriction, including without limitation the rights
 // to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
 // copies of the Software, and to permit persons to whom the Software is
@@ -45,6 +45,19 @@ namespace Core {
 ///////////////////////////////////////////////////////////////////////////////
 // TIntrusiveMultiMapNodeIsBaseClass
 ///////////////////////////////////////////////////////////////////////////////
+
+/// \note Invariant: A CIntrusiveMultiMapNode belongs to exactly one container at
+/// a time. This is what makes the intrusive pattern memory-efficient but
+/// ownership-fragile: Insert throws "Node is already in a map" if the node's
+/// active flag is already set, and RemoveOne/Erase clear it. Any future
+/// optimisation that reuses a node across containers must respect this invariant.
+///
+/// \note RemoveOne(const T*) accepts a const pointer but returns a non-const
+/// T* via const_cast. The container does not modify the item, but the API hands
+/// back a mutable pointer to the caller's const object. This is a deliberate
+/// const-correctness trade-off, not an oversight.
+///
+/// \ingroup Containers
 
 template <class T>
 class TIntrusiveMultiMapNodeIsBaseClass

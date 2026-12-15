@@ -40,6 +40,16 @@ namespace Core {
 // IHandleTimerQueueTimeouts
 ///////////////////////////////////////////////////////////////////////////////
 
+/// \note Threading model: This interface makes no thread-safety guarantee; thread
+/// safety is a property of the concrete implementation. The BeginTimeoutHandling /
+/// HandleTimeouts / EndTimeoutHandling protocol must be driven by a single thread
+/// for the single-thread-only cores (CCallbackTimerQueue, TCallbackTimerWheel);
+/// CThreadedCallbackTimerQueue drives it on a dedicated thread and serializes
+/// access. See IQueueTimers.
+///
+/// \ingroup Timers
+/// \ingroup Interfaces
+
 class IHandleTimerQueueTimeouts : public IManageTimerQueue
 {
    public :

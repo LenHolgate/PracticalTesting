@@ -8,7 +8,7 @@
 // Copyright (c) 2008 JetByte Limited.
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
-// of this software and associated documentation files (the “Software”), to deal
+// of this software and associated documentation files (the "Software"), to deal
 // in the Software without restriction, including without limitation the rights
 // to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
 // copies of the Software, and to permit persons to whom the Software is
@@ -66,6 +66,27 @@ class IMonitorCallbackTimerQueue;
 /// this wrap point and an exception will be thrown. GetMaximumTimeout() does
 /// not report the reducing maximum timeout as the wrap point approaches, it
 /// will always return 4294967294ms.
+/// 
+/// \note Threading model: This class is deliberately NOT thread-safe. It is the
+/// single-threaded core of the timer-queue facility and performs no internal
+/// synchronization on its timer-management methods (CreateTimer, SetTimer,
+/// UpdateTimer, CancelTimer, DestroyTimer, TimerIsSet). All of its public methods
+/// - including the timeout-handling methods (BeginTimeoutHandling, HandleTimeouts,
+/// EndTimeoutHandling, GetNextTimeout) - must be called from one single thread.
+/// For multi-threaded use, wrap an instance in CThreadedCallbackTimerQueue, which
+/// serializes all access with an internal lock and runs timeout handling on a
+/// dedicated background thread. That facade - not this class - is the supported
+/// entry point when timers may be touched from more than one thread.
+/// 
+/// \note Memory model: m_shuttingDown is a CAtomicBool whose ToggleIfFalse() is
+/// a compare-exchange (seq-cst on Windows via InterlockedCompareExchange), so
+/// the once-only BeginTimeoutHandling gate is correct. However, the timer
+/// MANAGEMENT methods are NOT synchronised against each other - they rely on the
+/// single-thread contract (or the CThreadedCallbackTimerQueue facade) for
+/// ordering. Do not treat the atomic flag as a general-purpose thread-safe
+/// shutdown: concurrent BeginShutdown() calls are safe for the flag itself, but
+/// concurrent management calls remain undefined behaviour.
+///
 /// \ingroup Timers
 
 class CCallbackTimerQueue : public ISupportTimerQueueFacade

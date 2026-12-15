@@ -7,7 +7,7 @@
 // Copyright (c) 2010 JetByte Limited.
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
-// of this software and associated documentation files (the “Software”), to deal
+// of this software and associated documentation files (the "Software"), to deal
 // in the Software without restriction, including without limitation the rights
 // to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
 // copies of the Software, and to permit persons to whom the Software is
@@ -63,6 +63,10 @@ namespace Test {
 struct CTestCallbackTimerWheelWithMonitoringTraits
 {
    static constexpr bool monitor = true;
+   static constexpr bool validateHandles = true;
+   static constexpr bool validateHandlesNoisyFailure = false;
+   static constexpr bool validateHandlesDumpOnFailure = false;
+   static constexpr bool beginTimeoutHandlesAllInOneCall = false;
 };
 
 typedef TCallbackTimerWheel<CTestCallbackTimerWheelWithMonitoringTraits> CTestCallbackTimerWheelWithMonitoring;
@@ -70,10 +74,57 @@ typedef TCallbackTimerWheel<CTestCallbackTimerWheelWithMonitoringTraits> CTestCa
 struct CTestCallbackTimerWheelNoMonitoringTraits
 {
    static constexpr bool monitor = false;
+   static constexpr bool validateHandles = true;
+   static constexpr bool validateHandlesNoisyFailure = false;
+   static constexpr bool validateHandlesDumpOnFailure = false;
+   static constexpr bool beginTimeoutHandlesAllInOneCall = false;
 };
 
 typedef TCallbackTimerWheel<CTestCallbackTimerWheelNoMonitoringTraits> CTestCallbackTimerWheelNoMonitoring;
 
+struct CTestCallbackTimerWheelNoValidationTraits
+{
+   static constexpr bool monitor = true;
+   static constexpr bool validateHandles = false;
+   static constexpr bool validateHandlesNoisyFailure = false;
+   static constexpr bool validateHandlesDumpOnFailure = false;
+   static constexpr bool beginTimeoutHandlesAllInOneCall = false;
+};
+
+typedef TCallbackTimerWheel<CTestCallbackTimerWheelNoValidationTraits> CTestCallbackTimerWheelNoValidation;
+
+struct CTestCallbackTimerWheelFullValidationTraits
+{
+   static constexpr bool monitor = true;
+   static constexpr bool validateHandles = true;
+   static constexpr bool validateHandlesNoisyFailure = true;
+   static constexpr bool validateHandlesDumpOnFailure = true;
+   static constexpr bool beginTimeoutHandlesAllInOneCall = false;
+};
+
+typedef TCallbackTimerWheel<CTestCallbackTimerWheelFullValidationTraits> CTestCallbackTimerWheelFullValidation;
+
+struct CTestCallbackTimerWheelHandleAllTimersInBeginTimeoutHandlingTraits
+{
+   static constexpr bool monitor = true;
+   static constexpr bool validateHandles = false;
+   static constexpr bool validateHandlesNoisyFailure = false;
+   static constexpr bool validateHandlesDumpOnFailure = false;
+   static constexpr bool beginTimeoutHandlesAllInOneCall = false;
+};
+
+typedef TCallbackTimerWheel<CTestCallbackTimerWheelHandleAllTimersInBeginTimeoutHandlingTraits> CTestCallbackTimerWheelHandleAllTimersInBeginTimeoutHandling;
+
+struct CTestCallbackTimerWheelNoValidationNoMonitoringTraits
+{
+   static constexpr bool monitor = false;
+   static constexpr bool validateHandles = false;
+   static constexpr bool validateHandlesNoisyFailure = false;
+   static constexpr bool validateHandlesDumpOnFailure = false;
+   static constexpr bool beginTimeoutHandlesAllInOneCall = false;
+};
+
+typedef TCallbackTimerWheel<CTestCallbackTimerWheelNoValidationNoMonitoringTraits> CTestCallbackTimerWheelNoValidationNoMonitoring;
 
 ///////////////////////////////////////////////////////////////////////////////
 // CCallbackTimerWheelTest
@@ -85,6 +136,10 @@ void CCallbackTimerWheelTest::TestAll(
    TCallbackTimerWheelTest<CCallbackTimerWheel>::TestAll(monitor, _T("CCallbackTimerWheel"));
    TCallbackTimerWheelTest<CTestCallbackTimerWheelWithMonitoring>::TestAll(monitor, _T("CTestCallbackTimerWheelWithMonitoring"));
    TCallbackTimerWheelTest<CTestCallbackTimerWheelNoMonitoring>::TestAll(monitor, _T("CTestCallbackTimerWheelNoMonitoring"));
+   TCallbackTimerWheelTest<CTestCallbackTimerWheelNoValidation>::TestAll(monitor, _T("CTestCallbackTimerWheelNoValidation"));
+   TCallbackTimerWheelTest<CTestCallbackTimerWheelFullValidation>::TestAll(monitor, _T("CTestCallbackTimerWheelFullValidation"));
+   TCallbackTimerWheelTest<CTestCallbackTimerWheelNoValidationNoMonitoring>::TestAll(monitor, _T("CTestCallbackTimerWheelNoValidationNoMonitoring"));
+   TCallbackTimerWheelTest<CTestCallbackTimerWheelHandleAllTimersInBeginTimeoutHandling>::TestAll(monitor, _T("CTestCallbackTimerWheelHandleAllTimersInBeginTimeoutHandling"));
 }
 
 ///////////////////////////////////////////////////////////////////////////////

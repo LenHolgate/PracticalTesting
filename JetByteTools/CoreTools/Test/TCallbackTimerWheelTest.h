@@ -65,6 +65,7 @@ class TCallbackTimerWheelTest :
          JetByteTools::Test::CTestMonitor &monitor,
          const _tstring &className);
 
+      static void TestSizes();
       static void TestConstruct();
       static void TestGetMaximumTimeout();
       static void TestGetNextTimeout();
@@ -89,20 +90,13 @@ class TCallbackTimerWheelTest :
          setQueriesTicks = true,
          failedSetQueriesTicks = true,
          handleTimeoutQueriesTicksPerTimer = false,
-         #if (JETBYTE_PERF_TIMER_WHEEL_HANDLE_ALL_TIMERS_IN_BEGIN_TIMEOUT_HANDLING == 1)
-         beginTimeoutHandlesAllInOneCall = true,
-         #else
-         beginTimeoutHandlesAllInOneCall = false,
-         #endif
          timersAtSameTimeAreExpiredInOrderSet = false,
          supportsStateChangeOptimisation = true,
       };
 
-      #if (JETBYTE_PERF_TIMER_WHEEL_VALIDATE_HANDLES == 1)
-      static constexpr bool handleValidationEnabled = true;
-      #else
-      static constexpr bool handleValidationEnabled = false;
-      #endif
+      static constexpr bool beginTimeoutHandlesAllInOneCall = Q::Traits::beginTimeoutHandlesAllInOneCall;
+
+      static constexpr bool handleValidationEnabled = Q::Traits::validateHandles;
 
       static constexpr bool monitoringEnabled = Q::Traits::monitor;
 
@@ -119,6 +113,7 @@ void TCallbackTimerWheelTest<Q>::TestAll(
 {
    Base::TestAll(monitor, className);
 
+   RUN_TEMPLATE_TEST_EX_1(monitor, TCallbackTimerWheelTest, Q, className, TestSizes);
    RUN_TEMPLATE_TEST_EX_1(monitor, TCallbackTimerWheelTest, Q, className, TestConstruct);
    RUN_TEMPLATE_TEST_EX_1(monitor, TCallbackTimerWheelTest, Q, className, TestGetMaximumTimeout);
    RUN_TEMPLATE_TEST_EX_1(monitor, TCallbackTimerWheelTest, Q, className, TestGetNextTimeout);
@@ -131,6 +126,31 @@ void TCallbackTimerWheelTest<Q>::TestAll(
    RUN_TEMPLATE_TEST_EX_1(monitor, TCallbackTimerWheelTest, Q, className, TestGetNextTimeoutWhenWheelWraps);
    RUN_TEMPLATE_TEST_EX_1(monitor, TCallbackTimerWheelTest, Q, className, TestSetTimerFirstTimerNotChangedMultipleTimersAtSameSlot);
    RUN_TEMPLATE_TEST_EX_1(monitor, TCallbackTimerWheelTest, Q, className, TestSetTimerFirstTimerNotChangedSetWithinSameSlot);
+}
+
+template<typename Q>
+void TCallbackTimerWheelTest<Q>::TestSizes()
+{
+   if constexpr (Q::Traits::monitor && Q::Traits::validateHandles)
+   {
+      THROW_IF_NOT_EQUAL_EX(sizeof(Q), 192);
+      THROW_IF_NOT_EQUAL_EX(sizeof(Q::TimerData), 104);
+   }
+   else if constexpr (Q::Traits::monitor)
+   {
+      THROW_IF_NOT_EQUAL_EX(sizeof(Q), 168);
+      THROW_IF_NOT_EQUAL_EX(sizeof(Q::TimerData), 80);
+   }
+   else if constexpr (Q::Traits::validateHandles)
+   {
+      THROW_IF_NOT_EQUAL_EX(sizeof(Q), 192);
+      THROW_IF_NOT_EQUAL_EX(sizeof(Q::TimerData), 104);
+   }
+   else
+   {
+      THROW_IF_NOT_EQUAL_EX(sizeof(Q), 160);
+      THROW_IF_NOT_EQUAL_EX(sizeof(Q::TimerData), 80);
+   }
 }
 
 template<typename Q>
