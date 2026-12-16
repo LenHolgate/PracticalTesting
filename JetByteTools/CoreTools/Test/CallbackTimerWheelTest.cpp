@@ -121,7 +121,7 @@ struct CTestCallbackTimerWheelNoValidationNoMonitoringTraits
    static constexpr bool validateHandles = false;
    static constexpr bool validateHandlesNoisyFailure = false;
    static constexpr bool validateHandlesDumpOnFailure = false;
-   static constexpr bool beginTimeoutHandlesAllInOneCall = false;
+   static constexpr bool beginTimeoutHandlesAllInOneCall = true;
 };
 
 typedef TCallbackTimerWheel<CTestCallbackTimerWheelNoValidationNoMonitoringTraits> CTestCallbackTimerWheelNoValidationNoMonitoring;
