@@ -14,3 +14,5 @@ JetByteTools/CoreTools/Test/CoreToolsTest.log
 JetByteTools/ThirdPartyCode/GoogleTest/gmock
 
 JetByteTools/ThirdPartyCode/GoogleTest/gtest
+
+SourceFileUpdaterRemoveMITCopyright.exe
