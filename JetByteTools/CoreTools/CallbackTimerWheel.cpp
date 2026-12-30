@@ -147,7 +147,7 @@ TCallbackTimerWheel<traits>::TCallbackTimerWheel(
    const Milliseconds maximumTimeout,
    const Milliseconds timerGranularity,
    const IProvideTickCount &tickCountProvider)
-   :  
+   :  TCallbackTimerWheelMonitor<traits>(monitor),
       m_numTimers(CalculateNumberOfTimers(maximumTimeout, timerGranularity)),
       m_tickCountProvider(tickCountProvider),
       m_maximumTimeout(maximumTimeout),
@@ -160,8 +160,7 @@ TCallbackTimerWheel<traits>::TCallbackTimerWheel(
       m_pFirstTimerSetHint(nullptr),
       m_numTimersSet(0),
       m_pTimeoutsToBeHandled(nullptr),
-      m_pTimeoutsThatHaveBeenHandled(nullptr),
-      m_monitor(monitor)
+      m_pTimeoutsThatHaveBeenHandled(nullptr)
 {
 }
 
@@ -173,10 +172,10 @@ TCallbackTimerWheel<traits>::~TCallbackTimerWheel()
    WaitForShutdownToComplete();
 
    // No-op when validation is disabled via traits::validateHandles
-   m_activeHandles.ClearActiveHandles([&](TimerData *pData) -> void {
+   ActiveHandles::ClearActiveHandles([&](TimerData *pData) -> void {
       delete pData;
       // No-op when validation is disabled via traits::monitoring
-      m_monitor.OnTimerDeleted();
+      Monitor::OnTimerDeleted();
    });
 
    delete [] m_pTimersStart;
@@ -274,7 +273,7 @@ Milliseconds TCallbackTimerWheel<traits>::GetNextTimeout()
 }
 
 template <typename traits>
-TCallbackTimerWheel<traits>::TimerData **TCallbackTimerWheel<traits>::GetFirstTimerSet() const
+typename TCallbackTimerWheel<traits>::TimerData **TCallbackTimerWheel<traits>::GetFirstTimerSet() const
 {
    TimerData **pFirstTimer = nullptr;
 
@@ -371,7 +370,7 @@ size_t TCallbackTimerWheel<traits>::HandleTimeouts()
       pTimers = pTimers->HandleTimeout(m_shuttingDown);
 
       // No-op when validation is disabled via traits::monitoring
-      m_monitor.OnTimer();
+      Monitor::OnTimer();
 
       timersHandled++;
    }
@@ -415,12 +414,12 @@ void TCallbackTimerWheel<traits>::EndTimeoutHandling()
       if (pDeadTimer)
       {
          // No-op when validation is disabled via traits::validateHandles
-         m_activeHandles.RemoveActiveHandle(*pDeadTimer, true);
+         ActiveHandles::RemoveActiveHandle(*pDeadTimer, true);
 
          delete pDeadTimer;
 
          // No-op when validation is disabled via traits::monitoring
-         m_monitor.OnTimerDeleted();
+         Monitor::OnTimerDeleted();
 
          pDeadTimer = nullptr;
       }
@@ -430,24 +429,24 @@ void TCallbackTimerWheel<traits>::EndTimeoutHandling()
 template <typename traits>
 IQueueTimers::Handle TCallbackTimerWheel<traits>::CreateTimer()
 {
-   unique_ptr<TimerData> spData(new TimerData());
+   unique_ptr<TimerData> pData(new TimerData());
 
-   auto handle = OnTimerCreated(spData.get());
+   auto handle = OnTimerCreated(pData.get());
 
-   spData.release();
+   pData.release();
 
    return handle;
 }
 
 template <typename traits>
-TCallbackTimerWheel<traits>::Handle TCallbackTimerWheel<traits>::OnTimerCreated(
+typename TCallbackTimerWheel<traits>::Handle TCallbackTimerWheel<traits>::OnTimerCreated(
    const TimerData *pData)
 {
    // No-op when validation is disabled via traits::validateHandles
-   m_activeHandles.AddActiveHandle(*pData);
+   ActiveHandles::AddActiveHandle(*pData);
 
    // No-op when validation is disabled via traits::monitoring
-   m_monitor.OnTimerCreated();
+   Monitor::OnTimerCreated();
 
    return reinterpret_cast<Handle>(pData);
 }
@@ -536,7 +535,7 @@ bool TCallbackTimerWheel<traits>::SetTimer(
       InsertTimer(actualTimeout, data, wasPending, previousOffset, pOptionalFirstToExpireHasChanged);
 
       // No-op when validation is disabled via traits::monitoring
-      m_monitor.OnTimerSet(wasPending);
+      Monitor::OnTimerSet(wasPending);
    }
    else if (pOptionalFirstToExpireHasChanged)
    {
@@ -562,15 +561,14 @@ void TCallbackTimerWheel<traits>::SetTimer(
 
    const Milliseconds actualTimeout = CalculateTimeout(timeout);
 
-   #pragma warning(suppress: 28197) // Possibly leaking memory. No, we're not.
-   auto *pData = new TimerData(actualTimeout, timer, userData);
+   unique_ptr<TimerData> pData(new TimerData(actualTimeout, timer, userData));
 
-   OnTimerCreated(pData);
+   OnTimerCreated(pData.get());
 
-   InsertTimer(actualTimeout, *pData, false, 0, pOptionalFirstToExpireHasChanged);
+   InsertTimer(actualTimeout, *pData.release(), false, 0, pOptionalFirstToExpireHasChanged);
 
    // No-op when validation is disabled via traits::monitoring
-   m_monitor.OnOneOffTimerSet();
+   Monitor::OnOneOffTimerSet();
 }
 
 template <typename traits>
@@ -638,7 +636,7 @@ bool TCallbackTimerWheel<traits>::UpdateTimer(
    }
 
    // No-op when validation is disabled via traits::monitoring
-   m_monitor.OnTimerUpdated(wasPending, updated);
+   Monitor::OnTimerUpdated(wasPending, updated);
 
    if (pWasUpdated)
    {
@@ -739,7 +737,7 @@ bool TCallbackTimerWheel<traits>::CancelTimer(
    }
 
    // No-op when validation is disabled via traits::monitoring
-   m_monitor.OnTimerCancelled(wasPending);
+   Monitor::OnTimerCancelled(wasPending);
 
    return wasPending;
 }
@@ -784,8 +782,8 @@ bool TCallbackTimerWheel<traits>::DestroyTimer(
 
    handle = InvalidHandleValue;
 
-      // No-op when validation is disabled via traits::monitoring
-   m_monitor.OnTimerDestroyed(wasPending);
+   // No-op when validation is disabled via traits::monitoring
+   Monitor::OnTimerDestroyed(wasPending);
 
    if (data.HasTimedOut())
    {
@@ -794,12 +792,12 @@ bool TCallbackTimerWheel<traits>::DestroyTimer(
    else
    {
       // No-op when validation is disabled via traits::validateHandles
-      m_activeHandles.RemoveActiveHandle(data, false);
+      ActiveHandles::RemoveActiveHandle(data, false);
 
       delete &data;
 
       // No-op when validation is disabled via traits::monitoring
-      m_monitor.OnTimerDeleted();
+      Monitor::OnTimerDeleted();
    }
 
    if (wasPending)
@@ -817,7 +815,7 @@ Milliseconds TCallbackTimerWheel<traits>::GetMaximumTimeout() const
 }
 
 template <typename traits>
-TCallbackTimerWheel<traits>::TimerData &TCallbackTimerWheel<traits>::ValidateHandle(
+typename TCallbackTimerWheel<traits>::TimerData &TCallbackTimerWheel<traits>::ValidateHandle(
    const Handle &handle) const
 {
    if (!handle)
@@ -830,7 +828,7 @@ TCallbackTimerWheel<traits>::TimerData &TCallbackTimerWheel<traits>::ValidateHan
    auto *pData = reinterpret_cast<TimerData *>(handle);
 
    // No-op when validation is disabled via traits::validateHandles
-   m_activeHandles.ValidateHandle(*pData);
+   ActiveHandles::ValidateHandle(*pData);
 
    if (pData->DeleteAfterTimeout())
    {
@@ -843,7 +841,7 @@ TCallbackTimerWheel<traits>::TimerData &TCallbackTimerWheel<traits>::ValidateHan
 }
 
 template <typename traits>
-TCallbackTimerWheel<traits>::TimerData *TCallbackTimerWheel<traits>::GetAllTimersToProcess(
+typename TCallbackTimerWheel<traits>::TimerData *TCallbackTimerWheel<traits>::GetAllTimersToProcess(
    const Milliseconds now)
 {
    TimerData *pTimers = nullptr;
@@ -910,7 +908,7 @@ TCallbackTimerWheel<traits>::TimerData *TCallbackTimerWheel<traits>::GetAllTimer
 }
 
 template <typename traits>
-TCallbackTimerWheel<traits>::TimerData *TCallbackTimerWheel<traits>::PrepareTimersForHandleTimeout(
+typename TCallbackTimerWheel<traits>::TimerData *TCallbackTimerWheel<traits>::PrepareTimersForHandleTimeout(
    TimerData *pTimers)
 {
    TimerData *pLastTimer = pTimers;
@@ -928,7 +926,7 @@ TCallbackTimerWheel<traits>::TimerData *TCallbackTimerWheel<traits>::PrepareTime
 }
 
 template <typename traits>
-TCallbackTimerWheel<traits>::TimerData *TCallbackTimerWheel<traits>::GetTimersToProcess(
+typename TCallbackTimerWheel<traits>::TimerData *TCallbackTimerWheel<traits>::GetTimersToProcess(
    const Milliseconds now)
 {
    TimerData *pTimers = nullptr;
@@ -981,7 +979,7 @@ TCallbackTimerWheel<traits>::TimerData *TCallbackTimerWheel<traits>::GetTimersTo
 }
 
 template <typename traits>
-TCallbackTimerWheel<traits>::TimerData **TCallbackTimerWheel<traits>::GetTimerAtOffset(
+typename TCallbackTimerWheel<traits>::TimerData **TCallbackTimerWheel<traits>::GetTimerAtOffset(
    const size_t offset) const
 {
    TimerData **pNext = m_pNow + offset;
@@ -995,7 +993,7 @@ TCallbackTimerWheel<traits>::TimerData **TCallbackTimerWheel<traits>::GetTimerAt
 }
 
 template <typename traits>
-TCallbackTimerWheel<traits>::TimerData **TCallbackTimerWheel<traits>::CreateTimerWheel(
+typename TCallbackTimerWheel<traits>::TimerData **TCallbackTimerWheel<traits>::CreateTimerWheel(
    const size_t numTimers)
 {
    auto **ppTimers = new TimerData*[numTimers];

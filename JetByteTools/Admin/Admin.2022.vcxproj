@@ -624,9 +624,11 @@
     <ClInclude Include="Admin.h" />
     <ClInclude Include="CompilerName.h" />
     <ClInclude Include="Compiler\MSVC\CompilerName.h" />
+    <ClInclude Include="Compiler\MSVC\EmptyBaseOptimisation.h" />
     <ClInclude Include="Compiler\MSVC\Warnings.h" />
     <ClInclude Include="Config.h" />
     <ClInclude Include="DetectPlatformSDKVersion.h" />
+    <ClInclude Include="EmptyBaseOptimisation.h" />
     <ClInclude Include="ExampleConfigHeaders\Config.h" />
     <ClInclude Include="ExampleConfigHeaders\TargetWindowsVersion_VISTA.h" />
     <ClInclude Include="ExampleConfigHeaders\TargetWindowsVersion_WIN10.h" />
@@ -638,6 +640,7 @@
     <ClInclude Include="Platform.h" />
     <ClInclude Include="PlatformAdmin.h" />
     <ClInclude Include="Platform\Windows\CompilerName.h" />
+    <ClInclude Include="Platform\Windows\EmptyBaseOptimisation.h" />
     <ClInclude Include="Platform\Windows\PlatformAdmin.h" />
     <ClInclude Include="Platform\Windows\Warnings.h" />
     <ClInclude Include="StaticAssert.h" />

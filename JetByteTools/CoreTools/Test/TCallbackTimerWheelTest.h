@@ -138,17 +138,17 @@ void TCallbackTimerWheelTest<Q>::TestSizes()
    }
    else if constexpr (Q::Traits::monitor)
    {
-      THROW_IF_NOT_EQUAL_EX(sizeof(Q), 168);
+      THROW_IF_NOT_EQUAL_EX(sizeof(Q), 160);
       THROW_IF_NOT_EQUAL_EX(sizeof(Q::TimerData), 80);
    }
    else if constexpr (Q::Traits::validateHandles)
    {
-      THROW_IF_NOT_EQUAL_EX(sizeof(Q), 192);
+      THROW_IF_NOT_EQUAL_EX(sizeof(Q), 184);
       THROW_IF_NOT_EQUAL_EX(sizeof(Q::TimerData), 104);
    }
    else
    {
-      THROW_IF_NOT_EQUAL_EX(sizeof(Q), 160);
+      THROW_IF_NOT_EQUAL_EX(sizeof(Q), 152);
       THROW_IF_NOT_EQUAL_EX(sizeof(Q::TimerData), 80);
    }
 }

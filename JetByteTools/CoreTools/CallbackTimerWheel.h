@@ -27,6 +27,8 @@
 //
 ///////////////////////////////////////////////////////////////////////////////
 
+#include "JetByteTools/Admin/EmptyBaseOptimisation.h"
+
 #include "Types.h"
 #include "CallbackTimerWheelMonitor.h"
 #include "CallbackTimerWheelHandleValidation.h"
@@ -228,10 +230,16 @@ class TCallbackTimerWheelTimerData : private std::conditional_t<validateHandles,
 /// \ingroup Timers
 
 template <typename traits>
-class TCallbackTimerWheel :
-   public ISupportTimerQueueFacade
+class JETBYTE_EMPTY_BASE_OPTIMISATION TCallbackTimerWheel :
+   public ISupportTimerQueueFacade,
+   private TCallbackTimerWheelMonitor<traits>,
+   private TCallbackTimerWheelHandleValidation<traits, TCallbackTimerWheelTimerData<traits::validateHandles> >
 {
    public :
+
+      typedef TCallbackTimerWheelMonitor<traits> Monitor;
+
+      typedef TCallbackTimerWheelHandleValidation<traits, TCallbackTimerWheelTimerData<traits::validateHandles> > ActiveHandles;
 
       typedef TCallbackTimerWheelTimerData<traits::validateHandles> TimerData;
 
@@ -413,10 +421,6 @@ class TCallbackTimerWheel :
       TimerData *m_pTimeoutsThatHaveBeenHandled;
 
       CLockableObject m_lock;
-
-      TCallbackTimerWheelHandleValidation<traits, TimerData> m_activeHandles;
-
-      TCallbackTimerWheelMonitor<traits> m_monitor;
 };
 
 typedef TCallbackTimerWheel<CCallbackTimerWheelDefaultTraits> CCallbackTimerWheel;
