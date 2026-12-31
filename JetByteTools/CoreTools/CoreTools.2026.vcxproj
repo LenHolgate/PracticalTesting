@@ -50,6 +50,8 @@
     <ClInclude Include="AtomicLong.h" />
     <ClInclude Include="AutoResetEvent.h" />
     <ClInclude Include="CallbackTimerQueue.h" />
+    <ClInclude Include="CallbackTimerQueueHandleValidation.h" />
+    <ClInclude Include="CallbackTimerQueueMonitor.h" />
     <ClInclude Include="CallbackTimerWheel.h" />
     <ClInclude Include="CallbackTimerWheelHandleValidation.h" />
     <ClInclude Include="CallbackTimerWheelMonitor.h" />

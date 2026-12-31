@@ -27,12 +27,19 @@
 //
 ///////////////////////////////////////////////////////////////////////////////
 
+#include "JetByteTools/Admin/EmptyBaseOptimisation.h"
+
 #include "ISupportTimerQueueFacade.h"
+
+#include "CallbackTimerQueueMonitor.h"
+#include "CallbackTimerQueueHandleValidation.h"
 
 #include "IntrusiveMultiMap.h"
 #include "IntrusiveSet.h"
 #include "AtomicBool.h"
 #include "LockableObject.h"
+
+#include <type_traits>
 
 ///////////////////////////////////////////////////////////////////////////////
 // Namespace: JetByteTools::Core
@@ -47,6 +54,168 @@ namespace Core {
 
 class IProvideTickCount64;
 class IMonitorCallbackTimerQueue;
+
+///////////////////////////////////////////////////////////////////////////////
+// CCallbackTimerQueueDefaultTraits
+///////////////////////////////////////////////////////////////////////////////
+
+struct CCallbackTimerQueueDefaultTraits
+{
+   #if (JETBYTE_PERF_TIMER_QUEUE_MONITORING == 1)
+   static constexpr bool monitor = true;
+   #else
+   static constexpr bool monitor = false;
+   #endif
+
+   #if (JETBYTE_PERF_TIMER_QUEUE_VALIDATE_HANDLES == 1)
+   static constexpr bool validateHandles = true;
+   #if (JETBYTE_PERF_TIMER_QUEUE_VALIDATE_HANDLES_NOISY_FAILURE == 1)
+   static constexpr bool validateHandlesNoisyFailure = true;
+   #else
+   static constexpr bool validateHandlesNoisyFailure = false;
+   #endif
+   #if (JETBYTE_PERF_TIMER_QUEUE_VALIDATE_HANDLES_DUMP_ON_FAILURE == 1)
+   static constexpr bool validateHandlesDumpOnFailure = true;
+   #else
+   static constexpr bool validateHandlesDumpOnFailure = false;
+   #endif
+   #else
+   static constexpr bool validateHandles = false;
+   static constexpr bool validateHandlesNoisyFailure = false;
+   static constexpr bool validateHandlesDumpOnFailure = false;
+   #endif
+};
+
+///////////////////////////////////////////////////////////////////////////////
+// TCallbackTimerQueueTimerData
+//
+// The CIntrusiveRedBlackTreeNode base is conditional on validateHandles: when
+// handle validation is enabled the node base is present (so the intrusive set
+// can store TimerData by address); when disabled the base is empty and the node
+// overhead is eliminated entirely.
+///////////////////////////////////////////////////////////////////////////////
+
+struct TCallbackTimerQueueTimerDataEmptyBase {};
+
+template <typename traits>
+class TCallbackTimerQueueTimerData : private std::conditional_t<traits::validateHandles, CIntrusiveRedBlackTreeNode, TCallbackTimerQueueTimerDataEmptyBase>
+{
+   public :
+
+      template <class TCallbackTimerQueueTimerData> friend class TIntrusiveRedBlackTreeNodeIsBaseClass;
+
+      typedef IQueueTimers::Timer Timer;
+      typedef IQueueTimers::UserData UserData;
+
+      typedef TCallbackTimerQueueTimerData<traits> ThisType;
+
+      TCallbackTimerQueueTimerData();
+
+      TCallbackTimerQueueTimerData(
+         Timer &timer,
+         UserData userData);
+
+      void UpdateData(
+         Timer &timer,
+         UserData userData);
+
+      void SetTimer(
+         ULONGLONG absoluteTimeout);
+
+      ULONGLONG GetTimeout() const;
+
+      bool IsSet() const;
+
+      void ClearTimer();
+
+      void PrepareForHandleTimeout();
+
+      void HandleTimeout(
+         bool shuttingDownWhenSet);
+
+      bool DeleteAfterTimeout() const;
+
+      bool HasTimedOut() const;
+
+      void SetDeleteAfterTimeout();
+
+      void TimeoutHandlingComplete();
+
+      void PushNext(
+         TCallbackTimerQueueTimerData *pNext);
+
+      TCallbackTimerQueueTimerData *GetNext() const;
+
+      TCallbackTimerQueueTimerData *PopNext();
+
+      void AddToEnd(
+         TCallbackTimerQueueTimerData *pTimers);
+
+      class TimerDataIntrusiveMultiMapNodeKeyAccessor
+      {
+         public:
+
+            static ULONGLONG GetKeyFromT(
+               const TCallbackTimerQueueTimerData<traits> *pNode);
+      };
+
+      class TimerDataIntrusiveMultiMapNodeAccessor
+      {
+         public:
+
+            static CIntrusiveMultiMapNode* GetNodeFromT(
+               const TCallbackTimerQueueTimerData<traits> *pData);
+
+            static TCallbackTimerQueueTimerData<traits> *GetTFromNode(
+               const CIntrusiveMultiMapNode* pNode);
+
+            static TCallbackTimerQueueTimerData<traits> *GetTFromNode(
+               const CIntrusiveRedBlackTreeNode* pNode);
+      };
+
+
+   private :
+
+      struct Data
+      {
+         Data();
+
+         Data(
+            Timer &timer,
+            UserData userData);
+
+         void Clear();
+
+         Timer *pTimer;
+
+         UserData userData;
+
+         ULONGLONG absoluteTimeout;
+      };
+
+      void OnTimer(
+         const Data &data,
+         bool shuttingDownWhenSet);
+
+      Data m_active;
+
+      Data m_timedout;
+
+      bool m_deleteAfterTimeout;
+
+      bool m_processingTimeout;
+
+      // For storing in the active handles collection we need a
+      // node.
+
+      CIntrusiveMultiMapNode m_timerQueueNode;
+
+      // When processing timers we need to chain them together after removing
+      // them from the timer queue. We can't reuse the timer queue node
+      // so we link them in an invasive singly linked list using m_pNext
+
+      TCallbackTimerQueueTimerData *m_pNext;
+};
 
 ///////////////////////////////////////////////////////////////////////////////
 // CCallbackTimerQueue
@@ -89,41 +258,62 @@ class IMonitorCallbackTimerQueue;
 ///
 /// \ingroup Timers
 
-class CCallbackTimerQueue : public ISupportTimerQueueFacade
+template <typename traits>
+class JETBYTE_EMPTY_BASE_OPTIMISATION TCallbackTimerQueue :
+   public ISupportTimerQueueFacade,
+   private TCallbackTimerQueueMonitor<traits>,
+   private TCallbackTimerQueueHandleValidation<traits, TCallbackTimerQueueTimerData<traits> >
 {
    public :
 
+      typedef TCallbackTimerQueueMonitor<traits> Monitor;
+
+      typedef TCallbackTimerQueueHandleValidation<traits, TCallbackTimerQueueTimerData<traits> > ActiveHandles;
+
+      typedef TCallbackTimerQueueTimerData<traits> TimerData;
+
+      typedef CLockableObject LockType;
+
+      typedef TIntrusiveMultiMap<
+         TimerData,
+         ULONGLONG,
+         typename TimerData::TimerDataIntrusiveMultiMapNodeKeyAccessor,
+         std::less<>,
+         typename TimerData::TimerDataIntrusiveMultiMapNodeAccessor> TimerQueue;
+
+      typedef traits Traits;
+
       /// Create a timer queue.
 
-      CCallbackTimerQueue();
+      TCallbackTimerQueue();
 
       /// Create a timer queue and monitor it with the supplied monitor.
 
-      explicit CCallbackTimerQueue(
+      explicit TCallbackTimerQueue(
          IMonitorCallbackTimerQueue &monitor);
 
       /// Create a timer queue that uses the provided instance of
       /// IProvideTickCount64 to obtain its tick counts rather than getting
       /// them directly from the system.
 
-      explicit CCallbackTimerQueue(
+      explicit TCallbackTimerQueue(
          const IProvideTickCount64 &tickProvider);
 
       /// Create a timer queue that uses the provided instance of
       /// IProvideTickCount64 to obtain its tick counts rather than getting
       /// them directly from the system. Monitor it with the supplied monitor.
 
-      CCallbackTimerQueue(
+      TCallbackTimerQueue(
          IMonitorCallbackTimerQueue &monitor,
          const IProvideTickCount64 &tickProvider);
 
-      CCallbackTimerQueue(
-         const CCallbackTimerQueue &rhs) = delete;
+      TCallbackTimerQueue(
+         const TCallbackTimerQueue &rhs) = delete;
 
-      ~CCallbackTimerQueue() override;
+      ~TCallbackTimerQueue() override;
 
-      CCallbackTimerQueue &operator=(
-         const CCallbackTimerQueue &rhs) = delete;
+      TCallbackTimerQueue &operator=(
+         const TCallbackTimerQueue &rhs) = delete;
 
       // Implement IHandleTimerQueueTimeouts
 
@@ -197,37 +387,6 @@ class CCallbackTimerQueue : public ISupportTimerQueueFacade
          IHandleTimerQueueTimeouts &timeoutHandler,
          Milliseconds timeout = INFINITE) override;
 
-      class TimerData;
-
-      class TimerDataIntrusiveMultiMapNodeKeyAccessor
-      {
-         public :
-
-            static ULONGLONG GetKeyFromT(
-               const TimerData *pNode);
-      };
-
-      class TimerDataIntrusiveMultiMapNodeAccessor
-      {
-         public :
-
-            static CIntrusiveMultiMapNode * GetNodeFromT(
-               const TimerData *pData);
-
-            static TimerData *GetTFromNode(
-               const CIntrusiveMultiMapNode *pNode);
-
-            static TimerData *GetTFromNode(
-               const CIntrusiveRedBlackTreeNode *pNode);
-      };
-
-      typedef TIntrusiveMultiMap<
-         TimerData,
-         ULONGLONG,
-         TimerDataIntrusiveMultiMapNodeKeyAccessor,
-         std::less<>,
-         TimerDataIntrusiveMultiMapNodeAccessor> TimerQueue;
-
       TimerData *ValidateHandle(
          const Handle &handle) const;
 
@@ -248,26 +407,22 @@ class CCallbackTimerQueue : public ISupportTimerQueueFacade
 
       TimerQueue m_queue;
 
-      #if (JETBYTE_PERF_TIMER_QUEUE_VALIDATE_HANDLES == 1)
-      typedef TIntrusiveSet<TimerData> ActiveHandles;
-
-      ActiveHandles m_activeHandles;
-      #endif
-
       const IProvideTickCount64 &m_tickProvider;
-
-      IMonitorCallbackTimerQueue &m_monitor;
-
-      const Milliseconds m_maxTimeout;
 
       TimerData *m_pTimeoutsToBeHandled;
 
       TimerData *m_pTimeoutsThatHaveBeenHandled;
 
+      const Milliseconds m_maxTimeout;
+
       CAtomicBool m_shuttingDown;
 
-      CLockableObject m_lock;
+      LockType m_lock;
 };
+
+typedef TCallbackTimerQueue<CCallbackTimerQueueDefaultTraits> CCallbackTimerQueue;
+
+extern template class TCallbackTimerQueue<CCallbackTimerQueueDefaultTraits>;
 
 ///////////////////////////////////////////////////////////////////////////////
 // Namespace: JetByteTools::Core

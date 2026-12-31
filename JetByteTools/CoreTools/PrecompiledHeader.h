@@ -36,6 +36,8 @@
 #include "AtomicLong.h"
 #include "AutoResetEvent.h"
 #include "CallbackTimerQueue.h"
+#include "CallbackTimerQueueHandleValidation.h"
+#include "CallbackTimerQueueMonitor.h"
 #include "CallbackTimerWheel.h"
 #include "CallbackTimerWheelHandleValidation.h"
 #include "CallbackTimerWheelMonitor.h"

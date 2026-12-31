@@ -37,11 +37,15 @@
 #include "NullCallbackTimerQueueMonitor.h"
 #include "DebugTrace.h"
 
-#if (JETBYTE_PERF_TIMER_QUEUE_VALIDATE_HANDLES_DUMP_ON_FAILURE == 1)
-#include "CrashDumpGenerator.h"
-#endif
+#include <memory>             // for unique_ptr;
 
 #pragma hdrstop
+
+///////////////////////////////////////////////////////////////////////////////
+// Using directives
+///////////////////////////////////////////////////////////////////////////////
+
+using std::unique_ptr;
 
 ///////////////////////////////////////////////////////////////////////////////
 // Namespace: JetByteTools::Core
@@ -73,144 +77,50 @@ static constexpr Milliseconds s_timeoutMax = s_tickCountMax - 1;
 IQueueTimers::Handle IQueueTimers::InvalidHandleValue = 0;
 
 ///////////////////////////////////////////////////////////////////////////////
-// CCallbackTimerQueue::TimerData
-///////////////////////////////////////////////////////////////////////////////
-
-class CCallbackTimerQueue::TimerData : private CIntrusiveRedBlackTreeNode
-{
-   public :
-
-      template <class TimerData> friend class TIntrusiveRedBlackTreeNodeIsBaseClass;
-
-      TimerData();
-
-      TimerData(
-         Timer &timer,
-         UserData userData);
-
-      void UpdateData(
-         Timer &timer,
-         UserData userData);
-
-      void SetTimer(
-         ULONGLONG absoluteTimeout);
-
-      ULONGLONG GetTimeout() const;
-
-      bool IsSet() const;
-
-      void ClearTimer();
-
-      void PrepareForHandleTimeout();
-
-      void HandleTimeout(
-         bool shuttingDownWhenSet);
-
-      bool DeleteAfterTimeout() const;
-
-      bool HasTimedOut() const;
-
-      void SetDeleteAfterTimeout();
-
-      void TimeoutHandlingComplete();
-
-      void PushNext(
-         TimerData *pNext);
-
-      TimerData *GetNext() const;
-
-      TimerData *PopNext();
-
-      void AddToEnd(
-         TimerData *pTimers);
-
-   private :
-
-      struct Data
-      {
-         Data();
-
-         Data(
-            Timer &timer,
-            UserData userData);
-
-         void Clear();
-
-         Timer *pTimer;
-
-         UserData userData;
-
-         ULONGLONG absoluteTimeout;
-      };
-
-      void OnTimer(
-         const Data &data,
-         bool shuttingDownWhenSet);
-
-      Data m_active;
-
-      Data m_timedout;
-
-      bool m_deleteAfterTimeout;
-
-      bool m_processingTimeout;
-
-      // For storing in the active handles collection we need a
-      // node.
-
-      friend class TimerDataIntrusiveMultiMapNodeKeyAccessor;
-
-      friend class TimerDataIntrusiveMultiMapNodeAccessor;
-
-      CIntrusiveMultiMapNode m_timerQueueNode;
-
-      // When processing timers we need to chain them together after removing
-      // them from the timer queue. We can't reuse the timer queue node
-      // so we link them in an invasive singly linked list using m_pNext
-
-      TimerData *m_pNext;
-};
-
-///////////////////////////////////////////////////////////////////////////////
 // CCallbackTimerQueue
 ///////////////////////////////////////////////////////////////////////////////
 
-CCallbackTimerQueue::CCallbackTimerQueue()
-   :  CCallbackTimerQueue(
+template <typename traits>
+TCallbackTimerQueue<traits>::TCallbackTimerQueue()
+   :  TCallbackTimerQueue(
          s_monitor,
          s_tickProvider)
 {
 }
 
-CCallbackTimerQueue::CCallbackTimerQueue(
+template <typename traits>
+TCallbackTimerQueue<traits>::TCallbackTimerQueue(
    IMonitorCallbackTimerQueue &monitor)
-   :  CCallbackTimerQueue(
+   :  TCallbackTimerQueue(
          monitor,
          s_tickProvider)
 {
 }
 
-CCallbackTimerQueue::CCallbackTimerQueue(
+template <typename traits>
+TCallbackTimerQueue<traits>::TCallbackTimerQueue(
    const IProvideTickCount64 &tickProvider)
-   :  CCallbackTimerQueue(
+   :  TCallbackTimerQueue(
          s_monitor,
          tickProvider)
 {
 }
 
-CCallbackTimerQueue::CCallbackTimerQueue(
+template <typename traits>
+TCallbackTimerQueue<traits>::TCallbackTimerQueue(
    IMonitorCallbackTimerQueue &monitor,
    const IProvideTickCount64 &tickProvider)
-   :  m_tickProvider(tickProvider),
-      m_monitor(monitor),
-      m_maxTimeout(s_timeoutMax),
+   :  TCallbackTimerQueueMonitor<traits>(monitor),
+      m_tickProvider(tickProvider),
       m_pTimeoutsToBeHandled(nullptr),
       m_pTimeoutsThatHaveBeenHandled(nullptr),
+      m_maxTimeout(s_timeoutMax),
       m_shuttingDown(false)
 {
 }
 
-CCallbackTimerQueue::~CCallbackTimerQueue()
+template <typename traits>
+TCallbackTimerQueue<traits>::~TCallbackTimerQueue()
 {
    JETBYTE_CATCH_AND_LOG_ALL_IN_DESTRUCTORS_IF_ENABLED_START
 
@@ -218,53 +128,41 @@ CCallbackTimerQueue::~CCallbackTimerQueue()
 
    m_queue.Clear(TimerQueue::ClearFlags::FastAndDirty);
 
-   #if (JETBYTE_PERF_TIMER_QUEUE_VALIDATE_HANDLES == 1)
-   // MUST use Erase as we delete the node and Fast/FastAndDirty both require the nodes
-   // to continue to exist so that the iteration can continue.
-
-   m_activeHandles.Clear(ActiveHandles::ClearFlags::Erase, [&](const TimerData *pData) -> void {
+   // No-op when validation is disabled via traits::validateHandles
+   ActiveHandles::ClearActiveHandles([&](TimerData *pData) -> void {
       delete pData;
 
-      #if (JETBYTE_PERF_TIMER_QUEUE_MONITORING == 1)
-      m_monitor.OnTimerDeleted();
-      #endif
+      // No-op when monitoring is disabled via traits::monitor
+      Monitor::OnTimerDeleted();
       });
-   #endif
+
+   // Cleanup is a two-step process: WaitForShutdownToComplete() above fires any
+   // pending timers (with shuttingDownWhenSet == true) and processes them, and
+   // ClearActiveHandles() then deletes every TimerData still tracked in the active
+   // handle collection. Note that ClearActiveHandles() is a no-op when handle
+   // validation is disabled via the traits; in that configuration handles are not
+   // tracked, so timers created with CreateTimer() must be released by the caller
+   // (via DestroyTimer()) before the queue is destroyed or their TimerData leaks.
 
    JETBYTE_CATCH_AND_LOG_ALL_IN_DESTRUCTORS_IF_ENABLED_END
 }
 
-CCallbackTimerQueue::Handle CCallbackTimerQueue::CreateTimer()
+template <typename traits>
+IQueueTimers::Handle TCallbackTimerQueue<traits>::CreateTimer()
 {
-   auto *pData = new TimerData();
+   unique_ptr<TimerData> pData(new TimerData());
 
-   #if (JETBYTE_PERF_TIMER_QUEUE_VALIDATE_HANDLES == 1)
-   if (!m_activeHandles.Insert(pData).second)
-   {
-      const _tstring errorMessage = _T("Timer handle: ") + ToString(reinterpret_cast<Handle>(pData)) + _T(" is already in the handle map");
+   // No-op when validation is disabled via traits::validateHandles
+   ActiveHandles::AddActiveHandle(*pData.get());
 
-      #if (JETBYTE_PERF_TIMER_QUEUE_VALIDATE_HANDLES_NOISY_FAILURE == 1)
-      OutputEx(_T("CCallbackTimerQueue::CreateTimer() - ") + errorMessage);
-      #endif
+   // No-op when monitoring is disabled via traits::monitor
+   Monitor::OnTimerCreated();
 
-      #if (JETBYTE_PERF_TIMER_QUEUE_VALIDATE_HANDLES_DUMP_ON_FAILURE == 1)
-      CCrashDumpGenerator::GenerateDumpHere(_T("TimerQueueDuplicateHandleInsert"), CCrashDumpGenerator::PerDumpTypeMaxDumpLimits);
-      #endif
-
-      throw CException(
-         _T("CCallbackTimerQueue::CreateTimer()"),
-         errorMessage);
-   }
-   #endif
-
-   #if (JETBYTE_PERF_TIMER_QUEUE_MONITORING == 1)
-   m_monitor.OnTimerCreated();
-   #endif
-
-   return reinterpret_cast<Handle>(pData);
+   return reinterpret_cast<Handle>(pData.release());
 }
 
-bool CCallbackTimerQueue::TimerIsSet(
+template <typename traits>
+bool TCallbackTimerQueue<traits>::TimerIsSet(
    const Handle &handle) const
 {
    if (handle != IQueueTimers::InvalidHandleValue)
@@ -277,7 +175,8 @@ bool CCallbackTimerQueue::TimerIsSet(
    return false;
 }
 
-bool CCallbackTimerQueue::SetTimer(
+template <typename traits>
+bool TCallbackTimerQueue<traits>::SetTimer(
    const Handle &handle,
    Timer &timer,
    const Milliseconds timeout,
@@ -335,9 +234,8 @@ bool CCallbackTimerQueue::SetTimer(
          }
       }
 
-      #if (JETBYTE_PERF_TIMER_QUEUE_MONITORING == 1)
-      m_monitor.OnTimerSet(wasPending);
-      #endif
+      // No-op when monitoring is disabled via traits::monitor
+      Monitor::OnTimerSet(wasPending);
    }
 
    if (pOptionalFirstToExpireHasChanged)
@@ -348,7 +246,8 @@ bool CCallbackTimerQueue::SetTimer(
    return wasPending;
 }
 
-bool CCallbackTimerQueue::UpdateTimer(
+template <typename traits>
+bool TCallbackTimerQueue<traits>::UpdateTimer(
    const Handle &handle,
    Timer &timer,
    const Milliseconds timeout,
@@ -420,9 +319,8 @@ bool CCallbackTimerQueue::UpdateTimer(
       updated = true;
    }
 
-   #if (JETBYTE_PERF_TIMER_QUEUE_MONITORING == 1)
-   m_monitor.OnTimerUpdated(wasPending, updated);
-   #endif
+   // No-op when monitoring is disabled via traits::monitor
+   Monitor::OnTimerUpdated(wasPending, updated);
 
    if (pWasUpdated)
    {
@@ -452,7 +350,8 @@ bool CCallbackTimerQueue::UpdateTimer(
    return wasPending;
 }
 
-bool CCallbackTimerQueue::CancelTimer(
+template <typename traits>
+bool TCallbackTimerQueue<traits>::CancelTimer(
    const Handle &handle,
    bool *pOptionalFirstToExpireHasChanged)
 {
@@ -469,9 +368,8 @@ bool CCallbackTimerQueue::CancelTimer(
 
    const bool wasPending = CancelTimer(ValidateHandle(handle));
 
-   #if (JETBYTE_PERF_TIMER_QUEUE_MONITORING == 1)
-   m_monitor.OnTimerCancelled(wasPending);
-   #endif
+   // No-op when monitoring is disabled via traits::monitor
+   Monitor::OnTimerCancelled(wasPending);
 
    if (pOptionalFirstToExpireHasChanged)
    {
@@ -496,7 +394,8 @@ bool CCallbackTimerQueue::CancelTimer(
    return wasPending;
 }
 
-bool CCallbackTimerQueue::DestroyTimer(
+template <typename traits>
+bool TCallbackTimerQueue<traits>::DestroyTimer(
    Handle &handle,
    bool *pOptionalFirstToExpireHasChanged)
 {
@@ -510,9 +409,8 @@ bool CCallbackTimerQueue::DestroyTimer(
 
    handle = InvalidHandleValue;
 
-   #if (JETBYTE_PERF_TIMER_QUEUE_MONITORING == 1)
-   m_monitor.OnTimerDestroyed(wasPending);
-   #endif
+   // No-op when monitoring is disabled via traits::monitor
+   Monitor::OnTimerDestroyed(wasPending);
 
    if (pData->HasTimedOut())
    {
@@ -520,24 +418,13 @@ bool CCallbackTimerQueue::DestroyTimer(
    }
    else
    {
-      #if (JETBYTE_PERF_TIMER_QUEUE_VALIDATE_HANDLES == 1)
-      if (!m_activeHandles.Erase(pData))
-      {
-         #if (JETBYTE_PERF_TIMER_QUEUE_VALIDATE_HANDLES_NOISY_FAILURE == 1)
-         OutputEx(_T("CCallbackTimerQueue::DestroyTimer() - Invalid handle"));
-         #endif
-
-         #if (JETBYTE_PERF_TIMER_QUEUE_VALIDATE_HANDLES_DUMP_ON_FAILURE == 1)
-         CCrashDumpGenerator::GenerateDumpHere(_T("TimerQueueDeleteInvalidHandle"), CCrashDumpGenerator::PerDumpTypeMaxDumpLimits);
-         #endif
-      }
-      #endif
+      // No-op when validation is disabled via traits::validateHandles
+      ActiveHandles::RemoveActiveHandle(*pData, false);
 
       delete pData;
 
-      #if (JETBYTE_PERF_TIMER_QUEUE_MONITORING == 1)
-      m_monitor.OnTimerDeleted();
-      #endif
+      // No-op when monitoring is disabled via traits::monitor
+      Monitor::OnTimerDeleted();
    }
 
    if (pOptionalFirstToExpireHasChanged)
@@ -563,7 +450,8 @@ bool CCallbackTimerQueue::DestroyTimer(
    return wasPending;
 }
 
-void CCallbackTimerQueue::SetTimer(
+template <typename traits>
+void TCallbackTimerQueue<traits>::SetTimer(
    Timer &timer,
    const Milliseconds timeout,
    const UserData userData,
@@ -587,37 +475,18 @@ void CCallbackTimerQueue::SetTimer(
 
    const ULONGLONG firstTimeoutBeforeChange = atLeastOneTimerWasSet ? m_queue.Begin()->GetTimeout() : 0;
 
-#pragma warning(suppress: 28197) // Possibly leaking memory - No, we're not.
-   auto *pData = new TimerData(timer, userData);
+   unique_ptr<TimerData> pData(new TimerData(timer, userData));
 
-   #if (JETBYTE_PERF_TIMER_QUEUE_VALIDATE_HANDLES == 1)
-   if (!m_activeHandles.Insert(pData).second)
-   {
-      const _tstring errorMessage = _T("Timer handle: ") + ToString(reinterpret_cast<Handle>(pData)) + _T(" is already in the handle map");
+   // No-op when validation is disabled via traits::validateHandles
+   ActiveHandles::AddActiveHandle(*pData);
 
-      #if (JETBYTE_PERF_TIMER_QUEUE_VALIDATE_HANDLES_NOISY_FAILURE == 1)
-      OutputEx(_T("CCallbackTimerQueue::SetTimer() - ") + errorMessage);
-      #endif
+   // No-op when monitoring is disabled via traits::monitor
+   Monitor::OnTimerCreated();
 
-      #if (JETBYTE_PERF_TIMER_QUEUE_VALIDATE_HANDLES_DUMP_ON_FAILURE == 1)
-      CCrashDumpGenerator::GenerateDumpHere(_T("TimerQueueDuplicateHandleInsert"), CCrashDumpGenerator::PerDumpTypeMaxDumpLimits);
-      #endif
+   InsertTimer(pData.release(), timeout);
 
-      throw CException(
-         _T("CCallbackTimerQueue::SetTimer()"),
-         errorMessage);
-   }
-   #endif
-
-   #if (JETBYTE_PERF_TIMER_QUEUE_MONITORING == 1)
-   m_monitor.OnTimerCreated();
-   #endif
-
-   InsertTimer(pData, timeout);
-
-   #if (JETBYTE_PERF_TIMER_QUEUE_MONITORING == 1)
-   m_monitor.OnOneOffTimerSet();
-   #endif
+   // No-op when monitoring is disabled via traits::monitor
+   Monitor::OnOneOffTimerSet();
 
    if (pOptionalFirstToExpireHasChanged)
    {
@@ -637,12 +506,14 @@ void CCallbackTimerQueue::SetTimer(
    }
 }
 
-Milliseconds CCallbackTimerQueue::GetMaximumTimeout() const
+template <typename traits>
+Milliseconds TCallbackTimerQueue<traits>::GetMaximumTimeout() const
 {
    return m_maxTimeout;
 }
 
-ULONGLONG CCallbackTimerQueue::GetAbsoluteTimeout(
+template <typename traits>
+ULONGLONG TCallbackTimerQueue<traits>::GetAbsoluteTimeout(
    TimerData &data,
    const Milliseconds timeout) const
 {
@@ -664,7 +535,8 @@ ULONGLONG CCallbackTimerQueue::GetAbsoluteTimeout(
    return absoluteTimeout;
 }
 
-void CCallbackTimerQueue::InsertTimer(
+template <typename traits>
+void TCallbackTimerQueue<traits>::InsertTimer(
    TimerData * const pData,
    const Milliseconds timeout)
 {
@@ -673,7 +545,8 @@ void CCallbackTimerQueue::InsertTimer(
    InsertTimer(pData, absoluteTimeout);
 }
 
-void CCallbackTimerQueue::InsertTimer(
+template <typename traits>
+void TCallbackTimerQueue<traits>::InsertTimer(
    TimerData * const pData,
    const ULONGLONG absoluteTimeout)
 {
@@ -682,7 +555,8 @@ void CCallbackTimerQueue::InsertTimer(
    m_queue.Insert(pData);
 }
 
-CCallbackTimerQueue::TimerData *CCallbackTimerQueue::ValidateHandle(
+template <typename traits>
+typename TCallbackTimerQueue<traits>::TimerData *TCallbackTimerQueue<traits>::ValidateHandle(
    const Handle &handle) const
 {
    if (!handle)
@@ -694,31 +568,8 @@ CCallbackTimerQueue::TimerData *CCallbackTimerQueue::ValidateHandle(
 
    auto *pData = reinterpret_cast<TimerData *>(handle);
 
-   #if (JETBYTE_PERF_TIMER_QUEUE_VALIDATE_HANDLES == 1)
-   const ActiveHandles::Iterator it = m_activeHandles.Find(pData);
-
-   if (it == m_activeHandles.End())
-   {
-      // The following warning is generated when /Wp64 is set in a 32bit build. At present, I think
-      // it's due to some confusion, and even if it isn't then it's not that crucial...
-      #pragma warning(push, 4)
-      #pragma warning(disable: 4244)
-      const _tstring errorMessage = _T("Invalid timer handle: ") + ToString(handle);
-      #pragma warning(pop)
-
-      #if (JETBYTE_PERF_TIMER_QUEUE_VALIDATE_HANDLES_NOISY_FAILURE == 1)
-      OutputEx(_T("CCallbackTimerQueue::ValidateHandle() - ") + errorMessage);
-      #endif
-
-      #if (JETBYTE_PERF_TIMER_QUEUE_VALIDATE_HANDLES_DUMP_ON_FAILURE == 1)
-      CCrashDumpGenerator::GenerateDumpHere(_T("TimerQueueInvalidHandle"), CCrashDumpGenerator::PerDumpTypeMaxDumpLimits);
-      #endif
-
-      throw CException(
-         _T("CCallbackTimerQueue::ValidateHandle()"),
-         errorMessage);
-   }
-   #endif
+   // No-op when validation is disabled via traits::validateHandles
+   ActiveHandles::ValidateHandle(*pData);
 
    if (pData->DeleteAfterTimeout())
    {
@@ -735,7 +586,8 @@ CCallbackTimerQueue::TimerData *CCallbackTimerQueue::ValidateHandle(
    return pData;
 }
 
-bool CCallbackTimerQueue::CancelTimer(
+template <typename traits>
+bool TCallbackTimerQueue<traits>::CancelTimer(
    TimerData *pData)
 {
    bool wasPending = false;
@@ -752,18 +604,21 @@ bool CCallbackTimerQueue::CancelTimer(
    return wasPending;
 }
 
-void CCallbackTimerQueue::BeginShutdown()
+template <typename traits>
+void TCallbackTimerQueue<traits>::BeginShutdown()
 {
    BeginShutdown(*this);
 }
 
-bool CCallbackTimerQueue::WaitForShutdownToComplete(
+template <typename traits>
+bool TCallbackTimerQueue<traits>::WaitForShutdownToComplete(
    const Milliseconds timeout)
 {
    return WaitForShutdownToComplete(*this, timeout);
 }
 
-void CCallbackTimerQueue::BeginShutdown(
+template <typename traits>
+void TCallbackTimerQueue<traits>::BeginShutdown(
    IHandleTimerQueueTimeouts &timeoutHandler)
 {
    if (m_shuttingDown.ToggleIfFalse())
@@ -772,7 +627,8 @@ void CCallbackTimerQueue::BeginShutdown(
    }
 }
 
-bool CCallbackTimerQueue::WaitForShutdownToComplete(
+template <typename traits>
+bool TCallbackTimerQueue<traits>::WaitForShutdownToComplete(
    IHandleTimerQueueTimeouts &timeoutHandler,
    const Milliseconds timeout)
 {
@@ -787,11 +643,12 @@ bool CCallbackTimerQueue::WaitForShutdownToComplete(
    return true;
 }
 
-Milliseconds CCallbackTimerQueue::GetNextTimeout()
+template <typename traits>
+Milliseconds TCallbackTimerQueue<traits>::GetNextTimeout()
 {
    Milliseconds timeUntilTimeout = INFINITE;
 
-   TimerQueue::Iterator it = m_queue.Begin();
+   typename TimerQueue::Iterator it = m_queue.Begin();
 
    if (it != m_queue.End())
    {
@@ -814,7 +671,8 @@ Milliseconds CCallbackTimerQueue::GetNextTimeout()
    return timeUntilTimeout;
 }
 
-bool CCallbackTimerQueue::BeginTimeoutHandling()
+template <typename traits>
+bool TCallbackTimerQueue<traits>::BeginTimeoutHandling()
 {
    bool newTimeouts = false;
 
@@ -837,16 +695,16 @@ bool CCallbackTimerQueue::BeginTimeoutHandling()
 
       // collect any new timers that we should collect...
 
-      TimerQueue::NodeCollection timers;
+      typename TimerQueue::NodeCollection timers;
 
       while (!m_queue.IsEmpty())
       {
          m_queue.RemoveAll(m_queue.Begin(), timers);
 
-         // Need to duplicate the timer data so that a call to SetTimer that occurs after
-         // this call returns but before a call to HandleTimeout with this timer doesn't
-         // cause the timer that is about to happen to be changed before it actually
-         // "goes off"...
+         // PrepareForHandleTimeout() below snapshots each timer's active data into its
+         // 'timed out' copy, so that a SetTimer call that occurs after this call returns
+         // but before HandleTimeouts() fires the timer cannot alter the timeout/user data
+         // that is about to be delivered...
 
          // Need to remove all of these timers from the NodeCollection before traversing them and firing them
          // as they cannot be set again if they are still in the collection...
@@ -891,7 +749,8 @@ bool CCallbackTimerQueue::BeginTimeoutHandling()
    return newTimeouts;
 }
 
-size_t CCallbackTimerQueue::HandleTimeouts()
+template <typename traits>
+size_t TCallbackTimerQueue<traits>::HandleTimeouts()
 {
    TimerData *pTimersToHandle = nullptr;
 
@@ -909,9 +768,8 @@ size_t CCallbackTimerQueue::HandleTimeouts()
    {
       pTimers->HandleTimeout(m_shuttingDown);
 
-      #if (JETBYTE_PERF_TIMER_QUEUE_MONITORING == 1)
-      m_monitor.OnTimer();
-      #endif
+      // No-op when monitoring is disabled via traits::monitor
+      Monitor::OnTimer();
 
       timersHandled++;
 
@@ -934,7 +792,8 @@ size_t CCallbackTimerQueue::HandleTimeouts()
    return timersHandled;
 }
 
-void CCallbackTimerQueue::EndTimeoutHandling()
+template <typename traits>
+void TCallbackTimerQueue<traits>::EndTimeoutHandling()
 {
    CLockableObject::Owner lock(m_lock);
 
@@ -948,27 +807,13 @@ void CCallbackTimerQueue::EndTimeoutHandling()
 
       if (pTimer->DeleteAfterTimeout())
       {
-         #if (JETBYTE_PERF_TIMER_QUEUE_VALIDATE_HANDLES == 1)
-         if (pTimer->DeleteAfterTimeout())
-         {
-            if (!m_activeHandles.Erase(pTimer))
-            {
-               #if (JETBYTE_PERF_TIMER_QUEUE_VALIDATE_HANDLES_NOISY_FAILURE == 1)
-               OutputEx(_T("CCallbackTimerQueue::EndTimeoutHandling() - Invalid handle"));
-               #endif
-
-               #if (JETBYTE_PERF_TIMER_QUEUE_VALIDATE_HANDLES_DUMP_ON_FAILURE == 1)
-               CCrashDumpGenerator::GenerateDumpHere(_T("TimerQueueDeleteInvalidHandle"), CCrashDumpGenerator::PerDumpTypeMaxDumpLimits);
-               #endif
-            }
-         }
-         #endif
+         // No-op when validation is disabled via traits::validateHandles
+         ActiveHandles::RemoveActiveHandle(*pTimer, false);
 
          delete pTimer;
 
-         #if (JETBYTE_PERF_TIMER_QUEUE_MONITORING == 1)
-         m_monitor.OnTimerDeleted();
-         #endif
+         // No-op when monitoring is disabled via traits::monitor
+         Monitor::OnTimerDeleted();
       }
       else
       {
@@ -983,14 +828,16 @@ void CCallbackTimerQueue::EndTimeoutHandling()
 // CCallbackTimerQueue::TimerData
 ///////////////////////////////////////////////////////////////////////////////
 
-CCallbackTimerQueue::TimerData::TimerData()
+template <typename traits>
+TCallbackTimerQueueTimerData<traits>::TCallbackTimerQueueTimerData()
    :  m_deleteAfterTimeout(false),
       m_processingTimeout(false),
       m_pNext(nullptr)
 {
 }
 
-CCallbackTimerQueue::TimerData::TimerData(
+template <typename traits>
+TCallbackTimerQueueTimerData<traits>::TCallbackTimerQueueTimerData(
    Timer &timer,
    const UserData userData)
    :  m_active(timer, userData),
@@ -1000,8 +847,9 @@ CCallbackTimerQueue::TimerData::TimerData(
 {
 }
 
-void CCallbackTimerQueue::TimerData::PushNext(
-   TimerData *pNext)
+template <typename traits>
+void TCallbackTimerQueueTimerData<traits>::PushNext(
+   TCallbackTimerQueueTimerData<traits> *pNext)
 {
    if (m_pNext)
    {
@@ -1013,21 +861,24 @@ void CCallbackTimerQueue::TimerData::PushNext(
    m_pNext = pNext;
 }
 
-CCallbackTimerQueue::TimerData *CCallbackTimerQueue::TimerData::GetNext() const
+template <typename traits>
+TCallbackTimerQueueTimerData<traits> *TCallbackTimerQueueTimerData<traits>::GetNext() const
 {
    return m_pNext;
 }
 
-CCallbackTimerQueue::TimerData *CCallbackTimerQueue::TimerData::PopNext()
+template <typename traits>
+TCallbackTimerQueueTimerData<traits> *TCallbackTimerQueueTimerData<traits>::PopNext()
 {
-   TimerData *pNext = m_pNext;
+   auto *pNext = m_pNext;
 
    m_pNext = nullptr;
 
    return pNext;
 }
 
-void CCallbackTimerQueue::TimerData::UpdateData(
+template <typename traits>
+void TCallbackTimerQueueTimerData<traits>::UpdateData(
    Timer &timer,
    const UserData userData)
 {
@@ -1042,28 +893,33 @@ void CCallbackTimerQueue::TimerData::UpdateData(
    m_active.userData = userData;
 }
 
-void CCallbackTimerQueue::TimerData::SetTimer(
+template <typename traits>
+void TCallbackTimerQueueTimerData<traits>::SetTimer(
    const ULONGLONG absoluteTimeout)
 {
    m_active.absoluteTimeout = absoluteTimeout;
 }
 
-ULONGLONG CCallbackTimerQueue::TimerData::GetTimeout() const
+template <typename traits>
+ULONGLONG TCallbackTimerQueueTimerData<traits>::GetTimeout() const
 {
    return m_active.absoluteTimeout;
 }
 
-bool CCallbackTimerQueue::TimerData::IsSet() const
+template <typename traits>
+bool TCallbackTimerQueueTimerData<traits>::IsSet() const
 {
    return (m_active.pTimer != nullptr);
 }
 
-void CCallbackTimerQueue::TimerData::ClearTimer()
+template <typename traits>
+void TCallbackTimerQueueTimerData<traits>::ClearTimer()
 {
    m_active.Clear();
 }
 
-void CCallbackTimerQueue::TimerData::OnTimer(
+template <typename traits>
+void TCallbackTimerQueueTimerData<traits>::OnTimer(
    const Data &data,
    const bool shuttingDown)
 {
@@ -1075,12 +931,13 @@ void CCallbackTimerQueue::TimerData::OnTimer(
    }
 
    data.pTimer->OnTimerEx(
-      reinterpret_cast<Handle>(this),
+      reinterpret_cast<IQueueTimers::Handle>(this),
       data.userData,
       shuttingDown);
 }
 
-void CCallbackTimerQueue::TimerData::PrepareForHandleTimeout()
+template <typename traits>
+void TCallbackTimerQueueTimerData<traits>::PrepareForHandleTimeout()
 {
    m_processingTimeout = true;
 
@@ -1089,7 +946,8 @@ void CCallbackTimerQueue::TimerData::PrepareForHandleTimeout()
    m_active.Clear();
 }
 
-void CCallbackTimerQueue::TimerData::HandleTimeout(
+template <typename traits>
+void TCallbackTimerQueueTimerData<traits>::HandleTimeout(
    const bool shuttingDownWhenSet)
 {
    OnTimer(m_timedout, shuttingDownWhenSet);
@@ -1097,34 +955,39 @@ void CCallbackTimerQueue::TimerData::HandleTimeout(
    m_timedout.Clear();
 }
 
-void CCallbackTimerQueue::TimerData::TimeoutHandlingComplete()
+template <typename traits>
+void TCallbackTimerQueueTimerData<traits>::TimeoutHandlingComplete()
 {
    m_processingTimeout = false;
 }
 
-bool CCallbackTimerQueue::TimerData::DeleteAfterTimeout() const
+template <typename traits>
+bool TCallbackTimerQueueTimerData<traits>::DeleteAfterTimeout() const
 {
    return m_deleteAfterTimeout;
 }
 
-bool CCallbackTimerQueue::TimerData::HasTimedOut() const
+template <typename traits>
+bool TCallbackTimerQueueTimerData<traits>::HasTimedOut() const
 {
    return m_processingTimeout;
 }
 
-void CCallbackTimerQueue::TimerData::SetDeleteAfterTimeout()
+template <typename traits>
+void TCallbackTimerQueueTimerData<traits>::SetDeleteAfterTimeout()
 {
    m_deleteAfterTimeout = true;
 }
 
-void CCallbackTimerQueue::TimerData::AddToEnd(
-   TimerData *pTimers)
+template <typename traits>
+void TCallbackTimerQueueTimerData<traits>::AddToEnd(
+   TCallbackTimerQueueTimerData<traits> *pTimers)
 {
    if (pTimers)
    {
-      TimerData *pLast = nullptr;
+      TCallbackTimerQueueTimerData<traits> *pLast = nullptr;
 
-      TimerData *pThisTimer = this;
+      TCallbackTimerQueueTimerData<traits> *pThisTimer = this;
 
       while (pThisTimer)
       {
@@ -1141,10 +1004,11 @@ void CCallbackTimerQueue::TimerData::AddToEnd(
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// CCallbackTimerQueue::TimerData::Data
+// TCallbackTimerQueueTimerData::Data
 ///////////////////////////////////////////////////////////////////////////////
 
-CCallbackTimerQueue::TimerData::Data::Data()
+template <typename traits>
+TCallbackTimerQueueTimerData<traits>::Data::Data()
    :  pTimer(nullptr),
       userData(0),
       absoluteTimeout(0)
@@ -1152,7 +1016,8 @@ CCallbackTimerQueue::TimerData::Data::Data()
 
 }
 
-CCallbackTimerQueue::TimerData::Data::Data(
+template <typename traits>
+TCallbackTimerQueueTimerData<traits>::Data::Data(
    Timer &timer,
    const UserData userData_)
    :  pTimer(&timer),
@@ -1162,7 +1027,8 @@ CCallbackTimerQueue::TimerData::Data::Data(
 
 }
 
-void CCallbackTimerQueue::TimerData::Data::Clear()
+template <typename traits>
+void TCallbackTimerQueueTimerData<traits>::Data::Clear()
 {
    pTimer = nullptr;
    userData = 0;
@@ -1170,42 +1036,45 @@ void CCallbackTimerQueue::TimerData::Data::Clear()
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// CCallbackTimerQueue::TimerDataIntrusiveMultiMapNodeKeyAccessor
+// TCallbackTimerQueueTimerData::TimerDataIntrusiveMultiMapNodeKeyAccessor
 ///////////////////////////////////////////////////////////////////////////////
 
-ULONGLONG CCallbackTimerQueue::TimerDataIntrusiveMultiMapNodeKeyAccessor::GetKeyFromT(
-   const TimerData *pNode)
+template <typename traits>
+ULONGLONG TCallbackTimerQueueTimerData<traits>::TimerDataIntrusiveMultiMapNodeKeyAccessor::GetKeyFromT(
+   const TCallbackTimerQueueTimerData<traits> *pNode)
 {
    return pNode->GetTimeout();
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// CCallbackTimerQueue::TimerDataIntrusiveMultiMapNodeAccessor
+// TCallbackTimerQueueTimerData::TimerDataIntrusiveMultiMapNodeAccessor
 ///////////////////////////////////////////////////////////////////////////////
 
-CIntrusiveMultiMapNode *CCallbackTimerQueue::TimerDataIntrusiveMultiMapNodeAccessor::GetNodeFromT(
-   const TimerData *pData)
+template <typename traits>
+CIntrusiveMultiMapNode * TCallbackTimerQueueTimerData<traits>::TimerDataIntrusiveMultiMapNodeAccessor::GetNodeFromT(
+   const TCallbackTimerQueueTimerData<traits> *pData)
 {
    CIntrusiveMultiMapNode *pNode = nullptr;
 
    if (pData)
    {
-      pNode = &const_cast<TimerData *>(pData)->m_timerQueueNode;
+      pNode = &const_cast<ThisType *>(pData)->m_timerQueueNode;
    }
 
    return pNode;
 }
 
-CCallbackTimerQueue::TimerData *CCallbackTimerQueue::TimerDataIntrusiveMultiMapNodeAccessor::GetTFromNode(
+template <typename traits>
+TCallbackTimerQueueTimerData<traits> *TCallbackTimerQueueTimerData<traits>::TimerDataIntrusiveMultiMapNodeAccessor::GetTFromNode(
    const CIntrusiveMultiMapNode *pNode)
 {
-   TimerData *pData = nullptr;
+   ThisType *pData = nullptr;
 
    if (pNode)
    {
       JETBYTE_WARNING_SUPPRESS_CAST_ALIGN
 
-      pData = CONTAINING_RECORD(const_cast<CIntrusiveMultiMapNode *>(pNode), TimerData, m_timerQueueNode);
+      pData = CONTAINING_RECORD(const_cast<CIntrusiveMultiMapNode *>(pNode), ThisType, m_timerQueueNode);
 
       JETBYTE_WARNING_SUPPRESS_POP
    }
@@ -1213,22 +1082,29 @@ CCallbackTimerQueue::TimerData *CCallbackTimerQueue::TimerDataIntrusiveMultiMapN
    return pData;
 }
 
-CCallbackTimerQueue::TimerData *CCallbackTimerQueue::TimerDataIntrusiveMultiMapNodeAccessor::GetTFromNode(
+template <typename traits>
+TCallbackTimerQueueTimerData<traits> *TCallbackTimerQueueTimerData<traits>::TimerDataIntrusiveMultiMapNodeAccessor::GetTFromNode(
    const CIntrusiveRedBlackTreeNode *pNode)
 {
-   TimerData *pData = nullptr;
+   ThisType *pData = nullptr;
 
    if (pNode)
    {
       JETBYTE_WARNING_SUPPRESS_CAST_ALIGN
 
-      pData = CONTAINING_RECORD(const_cast<CIntrusiveMultiMapNode *>(static_cast<const CIntrusiveMultiMapNode *>(pNode)), TimerData, m_timerQueueNode);
+      pData = CONTAINING_RECORD(const_cast<CIntrusiveMultiMapNode *>(static_cast<const CIntrusiveMultiMapNode *>(pNode)), ThisType, m_timerQueueNode);
 
       JETBYTE_WARNING_SUPPRESS_POP
    }
 
    return pData;
 }
+
+///////////////////////////////////////////////////////////////////////////////
+// Explicit instantiation
+///////////////////////////////////////////////////////////////////////////////
+
+template class TCallbackTimerQueue<CCallbackTimerQueueDefaultTraits>;
 
 ///////////////////////////////////////////////////////////////////////////////
 // Namespace: JetByteTools::Core
