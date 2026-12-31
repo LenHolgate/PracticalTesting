@@ -243,6 +243,8 @@ class JETBYTE_EMPTY_BASE_OPTIMISATION TCallbackTimerWheel :
 
       typedef TCallbackTimerWheelTimerData<traits::validateHandles> TimerData;
 
+      typedef CLockableObject LockType;
+
       typedef traits Traits;
 
       explicit TCallbackTimerWheel(
@@ -420,7 +422,7 @@ class JETBYTE_EMPTY_BASE_OPTIMISATION TCallbackTimerWheel :
 
       TimerData *m_pTimeoutsThatHaveBeenHandled;
 
-      CLockableObject m_lock;
+      LockType m_lock;
 };
 
 typedef TCallbackTimerWheel<CCallbackTimerWheelDefaultTraits> CCallbackTimerWheel;

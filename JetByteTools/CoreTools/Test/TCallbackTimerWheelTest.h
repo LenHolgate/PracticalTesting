@@ -131,25 +131,49 @@ void TCallbackTimerWheelTest<Q>::TestAll(
 template<typename Q>
 void TCallbackTimerWheelTest<Q>::TestSizes()
 {
+   // This test is designed to show that the Empty Base Optimisation is
+   // working correctly and we do not pay for functionalit that we're not
+   // using. Monitoring and handle validation are optional features that
+   // are controlled by traits supplied when the type is defined. When
+   // the functionality is present the objects are bigger.
+
+   const size_t sizeOfBaseObject = 96;
+
+   // The size of the lock used can vary based on Config.h defines
+   const auto sizeOfLock = sizeof(typename Q::LockType);
+
+   const auto sizeOfObject = sizeOfBaseObject + sizeOfLock;
+
+   const auto sizeOfMonitor = sizeof(void *);
+
+   // The size of the handle map used can change based on the
+   // traits that are specified for the container used to track
+   // the handles. This can vary based on Config.h defines...
+   const auto sizeOfHandleMap = sizeof(typename Q::ActiveHandles);
+
    if constexpr (Q::Traits::monitor && Q::Traits::validateHandles)
    {
-      THROW_IF_NOT_EQUAL_EX(sizeof(Q), 192);
-      THROW_IF_NOT_EQUAL_EX(sizeof(Q::TimerData), 104);
+      THROW_IF_EQUAL_EX(0, sizeOfHandleMap);
+      THROW_IF_NOT_EQUAL_EX(sizeof(Q), sizeOfObject + sizeOfMonitor + sizeOfHandleMap);
+      THROW_IF_NOT_EQUAL_EX(sizeof(typename Q::TimerData), 104);
    }
    else if constexpr (Q::Traits::monitor)
    {
-      THROW_IF_NOT_EQUAL_EX(sizeof(Q), 160);
-      THROW_IF_NOT_EQUAL_EX(sizeof(Q::TimerData), 80);
+      THROW_IF_NOT_EQUAL_EX(1, sizeOfHandleMap);
+      THROW_IF_NOT_EQUAL_EX(sizeof(Q), sizeOfObject + sizeOfMonitor);
+      THROW_IF_NOT_EQUAL_EX(sizeof(typename Q::TimerData), 80);
    }
    else if constexpr (Q::Traits::validateHandles)
    {
-      THROW_IF_NOT_EQUAL_EX(sizeof(Q), 184);
-      THROW_IF_NOT_EQUAL_EX(sizeof(Q::TimerData), 104);
+      THROW_IF_EQUAL_EX(0, sizeOfHandleMap);
+      THROW_IF_NOT_EQUAL_EX(sizeof(Q), sizeOfObject + sizeOfHandleMap);
+      THROW_IF_NOT_EQUAL_EX(sizeof(typename Q::TimerData), 104);
    }
    else
    {
-      THROW_IF_NOT_EQUAL_EX(sizeof(Q), 152);
-      THROW_IF_NOT_EQUAL_EX(sizeof(Q::TimerData), 80);
+      THROW_IF_NOT_EQUAL_EX(1, sizeOfHandleMap);
+      THROW_IF_NOT_EQUAL_EX(sizeof(Q), sizeOfObject);
+      THROW_IF_NOT_EQUAL_EX(sizeof(typename Q::TimerData), 80);
    }
 }
 

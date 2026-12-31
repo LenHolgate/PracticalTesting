@@ -29,6 +29,7 @@
 #include "JetByteTools/Admin/Admin.h"
 
 #include "CallbackTimerQueueTest.h"
+#include "TCallbackTimerQueueTest.h"
 
 #include "JetByteTools/CoreTools/Mock/MockTickCount64Provider.h"
 #include "JetByteTools/CoreTools/Mock/LoggingCallbackTimer.h"
@@ -42,6 +43,13 @@
 #pragma hdrstop
 
 #include "JetByteTools/CoreTools/CallbackTimerQueue.h"
+
+///////////////////////////////////////////////////////////////////////////////
+// We need the implementation of the template here so that we can instantiate
+// the test versions here in the tests...
+///////////////////////////////////////////////////////////////////////////////
+
+#include "JetByteTools/CoreTools/CallbackTimerQueue.cpp"
 
 ///////////////////////////////////////////////////////////////////////////////
 // Using directives
@@ -62,7 +70,66 @@ namespace JetByteTools {
 namespace Core {
 namespace Test {
 
-const _tstring CCallbackTimerQueueTestTraits::shortName = _T("QEx - ");
+///////////////////////////////////////////////////////////////////////////////
+// Template instances with traits that allow us to test the non-default code.
+//
+// NOTE: Unlike the wheel, the queue production code does not consume a
+// beginTimeoutHandlesAllInOneCall trait (TCallbackTimerQueue's
+// BeginTimeoutHandling drain behaviour is fixed), so these variants vary
+// only the traits the queue actually parameterises on: monitor /
+// validateHandles / validateHandlesNoisyFailure / validateHandlesDumpOnFailure /
+// catchTimerExceptions / logTimerExceptions.
+///////////////////////////////////////////////////////////////////////////////
+
+struct CTestCallbackTimerQueueWithMonitoringTraits
+{
+   static constexpr bool monitor = true;
+   static constexpr bool validateHandles = true;
+   static constexpr bool validateHandlesNoisyFailure = false;
+   static constexpr bool validateHandlesDumpOnFailure = false;
+};
+
+typedef TCallbackTimerQueue<CTestCallbackTimerQueueWithMonitoringTraits> CTestCallbackTimerQueueWithMonitoring;
+
+struct CTestCallbackTimerQueueNoMonitoringTraits
+{
+   static constexpr bool monitor = false;
+   static constexpr bool validateHandles = true;
+   static constexpr bool validateHandlesNoisyFailure = false;
+   static constexpr bool validateHandlesDumpOnFailure = false;
+};
+
+typedef TCallbackTimerQueue<CTestCallbackTimerQueueNoMonitoringTraits> CTestCallbackTimerQueueNoMonitoring;
+
+struct CTestCallbackTimerQueueNoValidationTraits
+{
+   static constexpr bool monitor = true;
+   static constexpr bool validateHandles = false;
+   static constexpr bool validateHandlesNoisyFailure = false;
+   static constexpr bool validateHandlesDumpOnFailure = false;
+};
+
+typedef TCallbackTimerQueue<CTestCallbackTimerQueueNoValidationTraits> CTestCallbackTimerQueueNoValidation;
+
+struct CTestCallbackTimerQueueFullValidationTraits
+{
+   static constexpr bool monitor = true;
+   static constexpr bool validateHandles = true;
+   static constexpr bool validateHandlesNoisyFailure = true;
+   static constexpr bool validateHandlesDumpOnFailure = true;
+};
+
+typedef TCallbackTimerQueue<CTestCallbackTimerQueueFullValidationTraits> CTestCallbackTimerQueueFullValidation;
+
+struct CTestCallbackTimerQueueNoValidationNoMonitoringTraits
+{
+   static constexpr bool monitor = false;
+   static constexpr bool validateHandles = false;
+   static constexpr bool validateHandlesNoisyFailure = false;
+   static constexpr bool validateHandlesDumpOnFailure = false;
+};
+
+typedef TCallbackTimerQueue<CTestCallbackTimerQueueNoValidationNoMonitoringTraits> CTestCallbackTimerQueueNoValidationNoMonitoring;
 
 ///////////////////////////////////////////////////////////////////////////////
 // CCallbackTimerQueueTest
@@ -71,150 +138,12 @@ const _tstring CCallbackTimerQueueTestTraits::shortName = _T("QEx - ");
 void CCallbackTimerQueueTest::TestAll(
    CTestMonitor &monitor)
 {
-   Base::TestAll(monitor, _T("CCallbackTimerQueue"));
-
-   RUN_TEST_EX(monitor, CCallbackTimerQueueTest, TestGetMaxTimeout);
-   RUN_TEST_EX(monitor, CCallbackTimerQueueTest, TestSetTimerPastTickCount64CountWrap);
-}
-
-void CCallbackTimerQueueTest::TestGetMaxTimeout()
-{
-   CMockTimerQueueMonitor monitor;
-
-   CMockTickCount64Provider tickProvider;
-
-   {
-      const CCallbackTimerQueue timerQueue(monitor, tickProvider);
-
-      tickProvider.CheckNoResults();
-
-      THROW_ON_FAILURE_EX(4294967294U == timerQueue.GetMaximumTimeout());
-
-      tickProvider.CheckNoResults();
-
-      // GetMaximumTimeout() doesn't reduce the value that it returns as the 64bit
-      // rollover approaches; which means you WILL get an exception if you try and
-      // set a timer that is less than the value returned by GetMaximumTimeout()
-      // but which crosses the rollover point. I'll fix this if I get enough
-      // repeatable bug reports.
-
-      const ULONGLONG rollOver = 0;
-      const ULONGLONG beforeRollOver = rollOver - 1000;
-
-      tickProvider.SetTickCount(beforeRollOver);
-
-      THROW_ON_FAILURE_EX(4294967294U == timerQueue.GetMaximumTimeout());
-
-      tickProvider.CheckNoResults();
-   }
-
-   THROW_ON_FAILURE_EX(true == monitor.NoTimersAreActive());   // If monitoring is enabled, make sure all timers have been cleaned up
-}
-
-void CCallbackTimerQueueTest::TestSetTimerPastTickCount64CountWrap()
-{
-   CMockTimerQueueMonitor monitor;
-
-   const ULONGLONG rollOver = 0;
-   const ULONGLONG beforeRollOver = rollOver - 1000;
-
-   CMockTickCount64Provider tickProvider(beforeRollOver);
-
-   {
-      CLoggingCallbackTimer timer;
-
-      CCallbackTimerQueue timerQueue(monitor, tickProvider);
-
-      const _tstring resultBeforeRollOver = _T("|GetTickCount: ") + ToString(beforeRollOver) + _T("|");
-
-      tickProvider.CheckNoResults();
-
-      THROW_ON_FAILURE_EX(INFINITE == timerQueue.GetNextTimeout());
-
-      tickProvider.CheckNoResults();
-
-      CCallbackTimerQueue::Handle handle = timerQueue.CreateTimer();
-
-      tickProvider.CheckNoResults();
-
-      THROW_ON_FAILURE_EX(CCallbackTimerQueue::InvalidHandleValue != handle);
-
-      // Set a single timer for 100ms after the tick count rolls to 0.
-
-      THROW_ON_NO_EXCEPTION_EX_4(timerQueue.SetTimer, handle, timer, 1100, 1);
-
-      tickProvider.CheckResult(resultBeforeRollOver);
-
-      THROW_ON_FAILURE_EX(INFINITE == timerQueue.GetNextTimeout());
-
-      tickProvider.CheckNoResults();
-
-      THROW_ON_FAILURE_EX(false == timerQueue.CancelTimer(handle));
-
-      // Set a single timer for 1ms before the tick count rolls to 0.
-
-      THROW_ON_FAILURE_EX(false == timerQueue.SetTimer(handle, timer, 999, 1));
-
-      tickProvider.CheckResult(resultBeforeRollOver);
-
-      THROW_ON_FAILURE_EX(999 == timerQueue.GetNextTimeout());
-
-      tickProvider.CheckResult(resultBeforeRollOver);
-
-      // Set the time to the point where the tick count rolls over.
-
-      tickProvider.SetTickCount(rollOver);
-
-      // The timer expired 1ms ago...
-
-      THROW_ON_FAILURE_EX(0 == timerQueue.GetNextTimeout());
-
-      tickProvider.CheckResult(_T("|GetTickCount: 0|"));
-
-      // Check that the time goes off.
-
-      HandleTimeouts(timerQueue);
-
-      tickProvider.CheckResult(_T("|GetTickCount: 0|"));
-
-      timer.CheckResult(_T("|OnTimer: 1|"));
-
-      // Prove that once we HAVE wrapped then all is well again for another zillion years...
-
-      // Set a single timer for 1000ms time.
-
-      THROW_ON_FAILURE_EX(false == timerQueue.SetTimer(handle, timer, 1000, 1));
-
-      tickProvider.CheckResult(_T("|GetTickCount: 0|"));
-
-      THROW_ON_FAILURE_EX(1000 == timerQueue.GetNextTimeout());
-
-      tickProvider.CheckResult(_T("|GetTickCount: 0|"));
-
-      // Set the tick count to the timeout time.
-
-      tickProvider.SetTickCount(1000);
-
-      THROW_ON_FAILURE_EX(0 == timerQueue.GetNextTimeout());
-
-      tickProvider.CheckResult(_T("|GetTickCount: 1000|"));
-
-      // Check that the timer goes off.
-
-      HandleTimeouts(timerQueue);
-
-      tickProvider.CheckResult(_T("|GetTickCount: 1000|"));
-
-      timer.CheckResult(_T("|OnTimer: 1|"));
-
-      // Check that there are no more timers to go off.
-
-      THROW_ON_FAILURE_EX(INFINITE == timerQueue.GetNextTimeout());
-
-      THROW_ON_FAILURE_EX(false == timerQueue.DestroyTimer(handle));
-   }
-
-   THROW_ON_FAILURE_EX(true == monitor.NoTimersAreActive());   // If monitoring is enabled, make sure all timers have been cleaned up
+   TCallbackTimerQueueTest<CCallbackTimerQueue>::TestAll(monitor, _T("CCallbackTimerQueue"));
+   TCallbackTimerQueueTest<CTestCallbackTimerQueueWithMonitoring>::TestAll(monitor, _T("CTestCallbackTimerQueueWithMonitoring"));
+   TCallbackTimerQueueTest<CTestCallbackTimerQueueNoMonitoring>::TestAll(monitor, _T("CTestCallbackTimerQueueNoMonitoring"));
+   TCallbackTimerQueueTest<CTestCallbackTimerQueueNoValidation>::TestAll(monitor, _T("CTestCallbackTimerQueueNoValidation"));
+   TCallbackTimerQueueTest<CTestCallbackTimerQueueFullValidation>::TestAll(monitor, _T("CTestCallbackTimerQueueFullValidation"));
+   TCallbackTimerQueueTest<CTestCallbackTimerQueueNoValidationNoMonitoring>::TestAll(monitor, _T("CTestCallbackTimerQueueNoValidationNoMonitoring"));
 }
 
 ///////////////////////////////////////////////////////////////////////////////

@@ -29,10 +29,6 @@
 
 #include "CallbackTimerQueueTestBase.h"
 
-#include "JetByteTools/CoreTools/CallbackTimerQueue.h"
-
-#include "JetByteTools/CoreTools/Mock/MockTickCount64Provider.h"
-
 ///////////////////////////////////////////////////////////////////////////////
 // Namespace: JetByteTools::Core::Test
 ///////////////////////////////////////////////////////////////////////////////
@@ -45,51 +41,12 @@ namespace Test {
 // CCallbackTimerQueueTest
 ///////////////////////////////////////////////////////////////////////////////
 
-struct CCallbackTimerQueueTestTraits
+class CCallbackTimerQueueTest
 {
-   enum traits
-   {
-      timerGranularity = 1,
-      maxTimeout = 4294967294,
-      creationQueriesTicks = false,
-      creationCreatesTimer = false,
-      setQueriesTicks = true,
-      failedSetQueriesTicks = false,
-      handleTimeoutQueriesTicksPerTimer = true,
-      beginTimeoutHandlesAllInOneCall = false,
-      timersAtSameTimeAreExpiredInOrderSet = true,
-      supportsStateChangeOptimisation = true,
-      #if (JETBYTE_PERF_TIMER_QUEUE_VALIDATE_HANDLES == 1)
-      handleValidationEnabled = true,
-      #else
-      handleValidationEnabled = false,
-      #endif
-      #if (JETBYTE_PERF_TIMER_QUEUE_MONITORING == 1)
-      monitoringEnabled = true
-      #else
-      monitoringEnabled = false
-      #endif
-   };
+   public:
 
-   static const _tstring shortName;
-};
-
-/// A test for CCallbackTimerQueue
-/// \test
-
-class CCallbackTimerQueueTest :
-   public TCallbackTimerQueueTestBase<
-      CCallbackTimerQueue,
-      CCallbackTimerQueueTestTraits,
-      Mock::CMockTickCount64Provider>
-{
-   public :
-
-      static void TestAll(
+   static void TestAll(
          JetByteTools::Test::CTestMonitor &monitor);
-
-      static void TestGetMaxTimeout();
-      static void TestSetTimerPastTickCount64CountWrap();
 };
 
 ///////////////////////////////////////////////////////////////////////////////
